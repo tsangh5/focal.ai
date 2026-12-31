@@ -1,3 +1,4 @@
+import type { Fact, FactInput } from "@focal-ai/lens";
 import type { ActivityEvent, ProfileEntry, Strength } from "@focal-ai/core";
 
 export interface ActivityItem extends ActivityEvent {
@@ -35,6 +36,19 @@ export const setStrength = (id: string, strength: Strength) =>
 export const approveRule = (id: string) =>
   call(`/api/profile/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ approve: true }) });
 export const removeEntry = (id: string) => call(`/api/profile/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+export interface Brief {
+  facts: Fact[];
+  /** Set aside by an agent; the user can restore or erase them. */
+  removed: Fact[];
+}
+export type FactPatch = Partial<Pick<Fact, "kind" | "text" | "private" | "expiresAt">>;
+export const getBrief = () => call<Brief>("/api/brief");
+export const addFacts = (facts: FactInput[], source: "manual" | "import" = "manual") => call<{ added: number; known: number }>("/api/brief", { method: "POST", body: JSON.stringify({ facts, source }) });
+export const editFact = (id: string, patch: FactPatch) => call(`/api/brief/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
+export const restoreFact = (id: string) => call(`/api/brief/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ restore: true }) });
+export const eraseFact = (id: string) => call<void>(`/api/brief/${encodeURIComponent(id)}`, { method: "DELETE" });
+export const readMemoryExport = (text: string) => call<{ facts: FactInput[] }>("/api/brief/import", { method: "POST", body: JSON.stringify({ text }) });
 
 export const getActivity = () => call<{ events: ActivityItem[] }>("/api/activity");
 export const undoActivity = (id: string) => call(`/api/activity/${encodeURIComponent(id)}/undo`, { method: "POST" });

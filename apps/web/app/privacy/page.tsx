@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { NEVER_RUN_GROUPS } from "@focal-ai/core";
+import { LIMITS } from "@focal-ai/lens";
 import { SiteHeader } from "@/components/site/SiteHeader";
 
 export const metadata: Metadata = {
@@ -10,9 +11,9 @@ export const metadata: Metadata = {
 /**
  * The privacy policy, and a Chrome Web Store requirement.
  *
- * Written from what the code does rather than from a template, and the
- * never-run categories are rendered from the same table the extension
- * enforces, so this page cannot drift from the guard.
+ * Written from what the code does rather than from a template. The limits and
+ * blocked categories are rendered from the values the extension enforces, so
+ * this page cannot drift from them.
  */
 
 function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
@@ -24,13 +25,18 @@ function Section({ id, title, children }: { id: string; title: string; children:
   );
 }
 
+const Term = ({ children }: { children: React.ReactNode }) => <strong className="text-ink">{children}</strong>;
+
 const THIRD_PARTIES = [
-  { name: "Qloo", what: "Item names, their type, and a city string. Powers the ranking itself." },
-  { name: "TypeSafe (Jev)", what: "Card text snippets, to work out what each card is. Only on a layout focal has not seen before." },
-  { name: "Groq", what: "Your chat messages and the names already in your profile, to run the chat assistant." },
+  {
+    name: "Anthropic",
+    what: "The text of a page you ask focal to read, together with your brief, so Claude can decide what to point out. Also any memory export you import. Your name, email and account are not sent with it, but your brief or the page may mention them.",
+  },
+  { name: "Qloo", what: "Names and tags you search for or save on the Chat and Profile pages, and a city if you give one." },
+  { name: "Groq, Cerebras or OpenRouter", what: "Your messages on the Chat page and the names already in your taste profile." },
   { name: "WorkOS", what: "Your email address, to sign you in." },
-  { name: "Neon", what: "Hosts the database everything above is stored in." },
-  { name: "Vercel", what: "Hosts this site and its API." },
+  { name: "Neon", what: "Hosts the database that holds what is listed under “What is stored”." },
+  { name: "Vercel", what: "Hosts this site and its API, so requests pass through it." },
 ];
 
 export default function PrivacyPage() {
@@ -41,69 +47,47 @@ export default function PrivacyPage() {
         <div className="flex flex-col gap-2">
           <h1 className="text-3xl font-semibold tracking-tight text-ink">Privacy</h1>
           <p className="text-sm text-muted">
-            focal re-orders lists on sites you already browse. To do that it has to read a little of those pages. This
-            page says exactly how much, who else sees it, and how to delete it.
+            focal reads a page when you ask it to, and tells you what on it matters because of facts you or your assistant wrote down. This page says exactly what that
+            involves, who else sees it, and how to delete it.
           </p>
         </div>
 
-        <Section id="off-by-default" title="focal is off until you turn it on">
+        <Section id="only-when-pressed" title="focal reads a page only when you press the button">
           <p>
-            Ranking is per site and opt-in. On a page with a list it could sort, focal offers to turn itself on for
-            that site. Until you accept, it reads nothing and sends nothing — the offer is decided entirely in your
-            browser, from the shape of the page.
+            The extension has no standing access to the sites you visit. Pressing the button, or its keyboard shortcut, gives it access to that one tab. Each press reads the
+            page once. There is no automatic mode, and focal keeps no record of which pages you visit or read.
           </p>
-          <p>You can turn a site back off from the extension&apos;s toolbar menu or in settings, at any time.</p>
         </Section>
 
-        <Section id="what-leaves" title="What leaves your browser">
-          <p>On a site you have enabled, and only when focal finds a list of things:</p>
+        <Section id="what-leaves" title="What leaves your browser when you press it">
           <ul className="list-disc space-y-1.5 pl-5">
             <li>
-              <strong className="text-ink">Short text snippets from the list cards</strong> — at most six per card, 80
-              characters each, from at most 60 cards. Enough to tell that a card says &ldquo;Rintaro&rdquo;.
+              <Term>The page&apos;s visible text</Term>, up to {LIMITS.pageText.toLocaleString("en-US")} characters of its main content. That includes anything personal shown in that
+              text, so think before pressing it on a page about you or someone else.
             </li>
             <li>
-              <strong className="text-ink">The site&apos;s hostname and a generalised path</strong>, for example
-              <code className="px-1">yelp.com</code> and <code className="px-1">/search</code>.
+              <Term>The page&apos;s title and its site&apos;s hostname</Term>, for example <code className="px-1">example.com</code>. The full address is not sent.
             </li>
             <li>
-              <strong className="text-ink">A city string</strong> if the page names one, so a restaurant in the right
-              city is not confused with one elsewhere. This is read from the URL, the page heading, and{" "}
-              <strong className="text-ink">the contents of a location or search box</strong> — the one place focal
-              reads something you may have typed.
-            </li>
-            <li>
-              <strong className="text-ink">Link targets within each card</strong> — hostname and path, up to four per
-              card — which help tell two things with the same name apart.
+              <Term>Your own Anthropic key</Term>, if you added one to the extension. It is used for that request and not stored by focal.
             </li>
           </ul>
           <p>
-            Once focal has learned a site&apos;s layout, later visits send only the item names, their type and the city.
-            The snippets are not sent again.
+            focal&apos;s server adds your brief and sends both to Anthropic&apos;s Claude. The page&apos;s text and the notes that come back are not saved or logged by focal.
           </p>
         </Section>
 
-        <Section id="never" title="What never leaves your browser">
+        <Section id="what-does-not" title="What focal does not read">
           <ul className="list-disc space-y-1.5 pl-5">
-            <li>The page&apos;s HTML, its appearance, or screenshots of it.</li>
-            <li>
-              Text you type into the page. Inputs, text areas and dropdowns are excluded from card snippets outright.
-              The single exception is the location or search box named above, read only to get the city right.
-            </li>
-            <li>Your browsing history. focal is told about a page only when it ranks one.</li>
-            <li>Cookies, local storage, or anything else belonging to the sites you visit.</li>
+            <li>Text you type into fields, text areas and editors on the page, and text the page keeps hidden.</li>
+            <li>Images, embedded frames, cookies, or anything else the site stores.</li>
+            <li>Any page with a visible password field, or with a payment field.</li>
+            <li>Your browsing history.</li>
           </ul>
-          <p>
-            API keys for Qloo, TypeSafe and the chat models live on focal&apos;s server only. They are never in the
-            extension or in any page.
-          </p>
         </Section>
 
-        <Section id="never-run" title="Sites focal refuses to run on">
-          <p>
-            These are built into the extension and cannot be switched on, in addition to any site you choose to skip.
-            focal does not read these pages at all.
-          </p>
+        <Section id="never-run" title="Sites focal refuses to read">
+          <p>These are built in and can&apos;t be switched on. Pressing the button there does nothing. You can add more sites in settings.</p>
           <ul className="flex flex-wrap gap-1.5">
             {NEVER_RUN_GROUPS.map((g) => (
               <li key={g.category} className="rounded-full border border-line px-2.5 py-0.5 text-xs">
@@ -111,35 +95,36 @@ export default function PrivacyPage() {
               </li>
             ))}
           </ul>
+          <p>The list is made of known sites and address patterns, so it can miss one. If a page is sensitive, don&apos;t press the button.</p>
+        </Section>
+
+        <Section id="sites" title="What the site you are on can see">
           <p>
-            focal also stops on any page showing a password or payment field, and stays off in incognito windows unless
-            you turn it on there.
+            focal&apos;s notes sit in sealed containers that the site&apos;s own scripts can&apos;t read. A site could still notice that something was added, and where. When focal hides a
+            part of a page, the site could tell which part, so facts marked private are never used to hide anything.
           </p>
         </Section>
 
         <Section id="stored" title="What is stored, and for how long">
           <ul className="list-disc space-y-1.5 pl-5">
             <li>
-              <strong className="text-ink">Your account</strong> — the email address you signed in with.
+              <Term>Your account</Term>: the email address you signed in with, and a count of how many pages you have read, for the free limit.
             </li>
             <li>
-              <strong className="text-ink">Your taste profile and its history</strong> — what you added, when, and
-              which surface added it. Kept until you remove it or delete your account.
+              <Term>Your brief</Term>: the facts you or your assistant wrote, who wrote each one and when. Lines your assistant replaces or removes are kept so you can put
+              them back, until you delete them. Your own delete is immediate and final.
             </li>
             <li>
-              <strong className="text-ink">Your site settings</strong> — which sites focal is on for, skipped, or
-              declined.
+              <Term>Your taste profile and its history</Term>, if you use the Chat or Profile pages. Kept until you delete your account.
             </li>
             <li>
-              <strong className="text-ink">Page results</strong> — what a given ranking did, so &ldquo;Why this
-              order?&rdquo; can explain it. <strong className="text-ink">Deleted after 24 hours.</strong>
+              <Term>Sites you chose to skip.</Term>
             </li>
             <li>
-              <strong className="text-ink">Learned layouts and resolved names</strong> — shared between users to save
-              repeat work. These hold page structure and public entity names only, never page content and nothing tied
-              to you.
+              <Term>In your browser only</Term>: your sign-in to focal, your skipped sites, and your own Anthropic key if you added one.
             </li>
           </ul>
+          <p>Connected assistants can read your whole brief, including private facts, and can change it.</p>
         </Section>
 
         <Section id="third-parties" title="Who else sees it">
@@ -152,22 +137,25 @@ export default function PrivacyPage() {
             ))}
           </ul>
           <p>
-            Chat messages are processed by a hosted language model, and model providers may retain prompts under their
-            own terms. Do not put anything sensitive in the chat.
+            The Claude model focal uses requires Anthropic to keep what is sent to it for 30 days, and for up to two years when its safety systems flag something. Anthropic
+            says it does not train its models on it without permission. See{" "}
+            <a className="underline" href="https://platform.claude.com/docs/en/build-with-claude/api-and-data-retention">
+              Anthropic&apos;s data retention page
+            </a>
+            . Other providers keep prompts under their own terms.
           </p>
           <p className="text-ink">focal does not sell your data, and does not use it for advertising.</p>
         </Section>
 
         <Section id="control" title="Getting it back, or getting rid of it">
           <p>
-            From <a className="underline" href="/settings">settings</a> you can download everything focal holds about
-            you as JSON, or delete your account. Deleting removes your profile, history, settings and page results.
-            Shared layouts and resolved names are not tied to you and stay.
+            You can edit or delete any line of <a className="underline" href="/brief">your brief</a>. From{" "}
+            <a className="underline" href="/settings">
+              settings
+            </a>{" "}
+            you can download everything focal holds about you as JSON, or delete your account and everything in it.
           </p>
-          <p>
-            Removing the extension stops all collection immediately. Your account keeps whatever you saved until you
-            delete it.
-          </p>
+          <p>Removing the extension means focal can no longer read any page. Your account keeps what you saved until you delete it.</p>
         </Section>
 
         <Section id="contact" title="Contact">
@@ -176,11 +164,7 @@ export default function PrivacyPage() {
             <a className="underline" href="https://github.com/tsangh5/focal.ai">
               github.com/tsangh5/focal.ai
             </a>
-            .
-          </p>
-          <p className="text-xs">
-            focal is a hackathon project and not a commercial service. It runs on a Qloo hackathon key and should not
-            be relied on for anything important.
+            , without personal details, because issues there may be public.
           </p>
         </Section>
       </main>

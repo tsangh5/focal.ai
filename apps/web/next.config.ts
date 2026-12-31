@@ -33,7 +33,7 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   // Emits .next/standalone for the Docker runner stage. No effect on `next start`.
   output: "standalone",
-  transpilePackages: ["@focal-ai/core", "@focal-ai/qloo", "@focal-ai/mcp"],
+  transpilePackages: ["@focal-ai/core", "@focal-ai/lens", "@focal-ai/qloo", "@focal-ai/mcp"],
   images: {
     remotePatterns: [{ protocol: "https", hostname: "images.qloo.com", pathname: "/i/**" }],
   },

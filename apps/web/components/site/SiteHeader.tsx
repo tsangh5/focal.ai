@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { AccountMenu } from "./AccountMenu";
 
 const LINKS = [
+  { href: "/brief", label: "Brief" },
   { href: "/chat", label: "Chat" },
   { href: "/profile", label: "Profile" },
   { href: "/activity", label: "Activity" },

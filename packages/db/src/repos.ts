@@ -145,10 +145,20 @@ export function profileRepo(sql: Sql) {
       const entries = await sql`SELECT data FROM profile_entries WHERE user_id = ${userId} ORDER BY created_at, id`;
       const events = await sql`SELECT * FROM activity_events WHERE user_id = ${userId} ORDER BY at, id`;
       const sites = await sql`SELECT hostname, mode FROM site_settings WHERE user_id = ${userId} ORDER BY hostname`;
+      const facts = await sql`SELECT * FROM brief_facts WHERE user_id = ${userId} ORDER BY created_at, id`;
       return {
         user: userFrom(user),
         profile: { version: 2 as const, entries: entries.map((r) => r.data as StoredEntry) },
         activity: events.map((r) => eventFrom(r)),
+        brief: facts.map((f) => ({
+          kind: f.kind as string,
+          text: f.text as string,
+          private: f.private as boolean,
+          source: f.source as string,
+          createdAt: toIso(f.created_at as Date)!,
+          expiresAt: toIso(f.expires_at as Date | null) ?? null,
+          removedAt: toIso(f.removed_at as Date | null) ?? null,
+        })),
         sites: sites.map((r) => ({ hostname: r.hostname as string, mode: r.mode as SiteMode })),
       };
     },
@@ -315,7 +325,7 @@ export function usageRepo(sql: Sql) {
     },
     async all(userId: string): Promise<Record<UsageKind, number>> {
       const rows = await sql`SELECT kind, used FROM usage_counters WHERE user_id = ${userId}`;
-      const out: Record<UsageKind, number> = { rank: 0, chat: 0 };
+      const out: Record<UsageKind, number> = { rank: 0, chat: 0, lens: 0 };
       for (const r of rows) out[r.kind as UsageKind] = r.used as number;
       return out;
     },

@@ -20,13 +20,10 @@
       #account a:hover { text-decoration: underline; }
       .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
       .row label { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .switch { appearance: none; flex: none; width: 36px; height: 20px; margin: 0; border-radius: 999px; background: #3f3f46; position: relative; cursor: pointer; transition: background-color .15s ease; }
-      .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 999px; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform .18s cubic-bezier(.2,.8,.2,1); }
-      .switch:checked { background: var(--violet); }
-      .switch:checked::after { transform: translateX(16px); }
-      .switch:disabled { opacity: .45; cursor: not-allowed; }
-      .switch:focus-visible { outline: 2px solid rgba(110,86,207,.6); outline-offset: 2px; }
-      #site-status:empty { display: none; }
+      .card + .card { margin-top: 8px; }
+      #read { width: 100%; height: 38px; }
+      #read:disabled { opacity: .45; cursor: not-allowed; }
+      #status { margin: 8px 0 12px; }
       .actions { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
       .btn { display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; font: 500 13px/1 inherit; font-family: inherit; text-decoration: none; cursor: pointer; transition: background-color .15s ease, border-color .15s ease; }
       .btn.primary { background: var(--violet); color: #fff; border: 1px solid transparent; }
@@ -43,30 +40,21 @@
       </span>
       <h1>focal</h1>
     </header>
+    <button id="read" class="btn primary" type="button" disabled>Read this page for me</button>
+    <p id="status" class="muted" role="status"></p>
     <div class="card">
       <div id="account" class="muted">Checking sign-in…</div>
-      <div class="row">
-        <label for="site-toggle" id="site-label">This site</label>
-        <input type="checkbox" role="switch" class="switch" id="site-toggle" />
-      </div>
-      <div id="site-status" class="muted"></div>
+      <a id="brief" class="btn outline" target="_blank" rel="noopener">What focal knows about me</a>
     </div>
-    <details id="own-key-box" class="card">
-      <summary id="own-key-summary">Use your own Jev key</summary>
-      <p class="muted">
-        Stored in this browser only, never sent to focal's servers to keep. Replaces the shared key, so your ranking
-        stops counting against the free allowance.
-      </p>
+    <details class="card">
+      <summary id="own-key-summary">Use your own Anthropic key</summary>
+      <p class="muted">Kept in this browser. It is sent with each page you read and never stored by focal.</p>
       <div class="row">
-        <input id="own-key" type="password" placeholder="apikey_…" autocomplete="off" spellcheck="false" />
+        <input id="own-key" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false" aria-label="Anthropic key" />
         <button id="own-key-save" class="btn outline" type="button">Save</button>
       </div>
       <div id="own-key-status" class="muted"></div>
     </details>
-    <div class="actions">
-      <button id="why" class="btn primary" type="button" disabled>Why this order?</button>
-      <a id="dashboard" class="btn outline" target="_blank" rel="noopener">Add likes in chat</a>
-    </div>
     <script type="module" src="popup.js"></script>
   </body>
 </html>

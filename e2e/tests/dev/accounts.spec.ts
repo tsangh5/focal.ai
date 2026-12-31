@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Db } from "@focal-ai/db";
-import { database, expect, signIn, SEARCH, storage, test, WEB } from "../support";
+import { database, expect, signIn, FLAT, pressButton, storage, test, WEB } from "../support";
 
 let db: Db;
 let userId = "";
@@ -58,7 +58,7 @@ test("MCP: missing and unknown tokens get OAuth challenges", async ({ request })
 test("MCP: an assistant reads and writes the profile with save-when-certain rules", async () => {
   const client = await mcp(token);
   const tools = (await client.listTools()).tools.map((t) => t.name).sort();
-  expect(tools).toEqual(["add_thing", "add_vibe", "propose_rule", "rank_list", "read_profile", "recommend", "remove_entry", "search_entities", "taste_summary"]);
+  expect(tools).toEqual(["add_facts", "add_thing", "add_vibe", "propose_rule", "rank_list", "read_brief", "read_profile", "recommend", "remove_entry", "remove_fact", "search_entities", "taste_summary", "update_fact"]);
 
   expect((await call(client, "search_entities", { query: "Rintaro", type: "place", city: "San Francisco" })).text).toContain("Rintaro");
   expect((await call(client, "add_thing", { name: "Rintaro", type: "place", strength: "like", city: "San Francisco" })).data).toMatchObject({ saved: true });
@@ -95,7 +95,7 @@ test("page API with a real session ranks against the stored profile and keeps re
   expect((await request.get(`/api/page/result/${body.pageResultId}`, { headers: { authorization: `Bearer ${otherToken}` } })).status()).toBe(404);
 });
 
-test("a pending rule has no effect; an active hard rule folds matching items behind Show", async ({ ext, extPage, request }) => {
+test("a pending rule has no effect; an active hard rule collapses matching items", async ({ request }) => {
   const auth = { authorization: `Bearer ${token}` };
   const ident = await (await request.post("/api/page/identify", { headers: auth, data: identifyBody })).json();
   const pending = await (await request.post("/api/page/rank", { headers: auth, data: { host: "yelp.com", pathPattern: "/search", pageType: ident.pageType, items: ident.items } })).json();
@@ -107,14 +107,8 @@ test("a pending rule has no effect; an active hard rule folds matching items beh
   const rule = { id, kind: "rule", qlooId: "urn:tag:venue_style:izakaya", name: "Izakaya", strength: "never", status: "active", source: "manual", createdAt: at };
   await db.profile.commit(userId, { id: randomUUID(), actor: "manual", action: "add", entryId: id, after: rule as never, at });
 
-  await signIn(extPage, token, "e2e@example.com");
-  const page = await ext.newPage();
-  await page.goto(SEARCH);
-  const fold = page.locator('[data-focal="fold"]');
-  await expect(fold).toContainText("1 hidden by your rules (Izakaya)");
-  await expect(page.locator('.biz[data-name="Rintaro"]')).toBeHidden();
-  await fold.getByRole("button", { name: "Show" }).click();
-  await expect(page.locator('.biz[data-name="Rintaro"]')).toBeVisible();
+  const active = await (await request.post("/api/page/rank", { headers: auth, data: { host: "yelp.com", pathPattern: "/search", pageType: ident.pageType, items: ident.items } })).json();
+  expect(active.plan.ops.some((o: { op: string }) => o.op === "collapse")).toBe(true);
 });
 
 test("revoking the session signs the extension out and closes MCP access", async ({ ext, extPage, request }) => {
@@ -124,7 +118,8 @@ test("revoking the session signs the extension out and closes MCP access", async
 
   await signIn(extPage, token, "e2e@example.com");
   const page = await ext.newPage();
-  await page.goto(SEARCH);
+  await page.goto(FLAT);
+  await pressButton(extPage, FLAT);
   await expect.poll(async () => (await storage(extPage)).session, { timeout: 20_000 }).toBeUndefined();
-  await expect(page.locator("[data-focal]")).toHaveCount(0);
+  await expect(page.locator('[data-focal="note"]')).toHaveCount(0);
 });

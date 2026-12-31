@@ -8,7 +8,9 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { ActivityEvent, EntrySource, ProfileV2 } from "@focal-ai/core";
 import type { QlooClient } from "@focal-ai/qloo";
+import type { BriefStore } from "@focal-ai/lens";
 import { z } from "zod";
+import { registerBriefTools } from "./briefTools";
 import { STRENGTHS, TYPES, runProfileTool, type ShortType } from "./profileTools";
 
 export const HOSTED_SERVER_NAME = "focal";
@@ -32,11 +34,16 @@ export interface HostedDeps {
   loadProfile(): Promise<ProfileV2>;
   /** Persists one write; throws on conflict. */
   commit(next: ProfileV2, event: ActivityEvent): Promise<void>;
+  /** The user's brief, already bound to them. */
+  brief: BriefStore;
   rankList(input: { type: ShortType; items: string[]; city?: string }, profile: ProfileV2): Promise<{ status: string; items: RankedListItem[] }>;
 }
 
 const INSTRUCTIONS = [
-  "focal holds the user's taste profile: things they love, like or dislike, vibes, and hard rules.",
+  "focal keeps a brief about the user: short facts that change what a web page means for them. When they press focal's button on a page, it points out what matters because of those facts.",
+  "Keep the brief current without being asked. When you learn of a plan, a limit, a decision (including something they rejected and why), what they know or use, or a lasting taste, call add_facts. When one changes or ends, call update_fact or remove_fact. Read it with read_brief first so you don't repeat what is there.",
+  "Write what a stranger would need to be useful: 'Rent limit is EUR 1,900 a month', not 'discussed budget'. Mark health, family, money, religion, politics, sexuality and legal facts private. Never save passwords, keys or account numbers.",
+  "focal also holds a separate taste profile: things they love, like or dislike, vibes, and hard rules.",
   "Read it before recommending. When a save returns choices, ask the user which one they meant and call again with the id; never guess.",
   "Rules you propose stay pending until the user approves them on the focal website.",
 ].join(" ");
@@ -71,6 +78,8 @@ export function createHostedServer(deps: HostedDeps): McpServer {
     );
     return asResult(result);
   };
+
+  registerBriefTools(server, deps.brief, deps.actor);
 
   const type = z.enum(TYPES).describe("Kind of thing");
   const strength = z.enum(STRENGTHS);

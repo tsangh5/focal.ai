@@ -8,8 +8,8 @@ import { requireViewer } from "@/lib/server/auth/pageGate";
 
 async function Gate() {
   await connection();
-  const viewer = await requireViewer("/onboarding");
-  return <Onboarding email={viewer.email} extensionId={process.env.NEXT_PUBLIC_FOCAL_EXTENSION_ID ?? ""} accounts={authEnabled()} />;
+  await requireViewer("/onboarding");
+  return <Onboarding extensionId={process.env.NEXT_PUBLIC_FOCAL_EXTENSION_ID ?? ""} accounts={authEnabled()} />;
 }
 
 export default function OnboardingPage() {

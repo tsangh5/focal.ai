@@ -1,4 +1,5 @@
 import { signInRequired, websiteCaller } from "@/lib/server/auth/caller";
+import { briefStoreFor, clearMemoryBrief } from "@/lib/server/brief/store";
 import { getDb } from "@/lib/server/db";
 import { clearMemoryProfile, profileStoreFor } from "@/lib/server/profile/store";
 import { clearMemorySites, loadSites } from "@/lib/server/settings/store";
@@ -15,6 +16,7 @@ export async function GET(): Promise<Response> {
           user: { id: caller.userId },
           profile: await profileStoreFor(caller.userId, false).load(),
           activity: await profileStoreFor(caller.userId, false).activity(500),
+          brief: await briefStoreFor(caller.userId, false).list(),
           sites: await loadSites(caller.userId, false),
         };
   return new Response(`${JSON.stringify(body, null, 2)}\n`, {
@@ -36,6 +38,7 @@ export async function DELETE(): Promise<Response> {
     await db.users.delete(caller.userId);
   } else {
     clearMemoryProfile(caller.userId);
+    clearMemoryBrief(caller.userId);
     clearMemorySites(caller.userId);
   }
   return new Response(null, { status: 204 });

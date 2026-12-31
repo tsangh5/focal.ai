@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "focal.ai — The web, rendered for you",
   description:
-    "A portable taste layer that re-ranks the web around what you actually like, powered by Qloo's cross-domain taste graph.",
+    "Press a button on any page, and focal points out what matters because of who you are and what you're doing.",
 };
 
 // Mobile browsers tint their toolbar to match the page; `canvas` from globals.css.

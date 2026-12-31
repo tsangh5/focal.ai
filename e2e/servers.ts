@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PlaywrightTestConfig } from "@playwright/test";
@@ -11,8 +11,9 @@ export const SITES_PORT = Number(process.env.SITES_PORT ?? 4567);
 export const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://focal:focal@localhost:5432/focal";
 export const EXT_DIR = join(REPO_ROOT, "apps/extension/dist");
 
-/** Chrome derives an unpacked extension's id from its absolute path. */
-export const EXTENSION_ID = [...createHash("sha256").update(EXT_DIR).digest("hex").slice(0, 32)]
+/** Chrome derives an extension's id from the public key pinned in its manifest. */
+const PUBLIC_KEY = /PUBLIC_KEY\s*=\s*"([^"]+)"/.exec(readFileSync(join(REPO_ROOT, "apps/extension/build.mjs"), "utf8"))![1]!;
+export const EXTENSION_ID = [...createHash("sha256").update(Buffer.from(PUBLIC_KEY, "base64")).digest("hex").slice(0, 32)]
   .map((c) => String.fromCharCode(97 + parseInt(c, 16)))
   .join("");
 
@@ -29,6 +30,10 @@ const OFF = {
   NEXT_PUBLIC_WORKOS_REDIRECT_URI: "",
   WORKOS_AUTHKIT_DOMAIN: "",
   FOCAL_DEV_SESSION: "",
+  FOCAL_LENS_MODEL: "",
+  // The fixture server also stands in for the Claude API.
+  ANTHROPIC_API_KEY: "sk-ant-e2e",
+  ANTHROPIC_BASE_URL: `http://localhost:${SITES_PORT}`,
 };
 
 /**
@@ -53,7 +58,8 @@ export function servers(name: string, env: Record<string, string>): Pick<Playwri
         cwd: REPO_ROOT,
         url: `http://localhost:${WEB_PORT}/api/health`,
         timeout: 180_000,
-        reuseExistingServer: false,
+        // For a dev server already running with the same settings.
+        reuseExistingServer: process.env.E2E_REUSE_WEB === "1",
         env: { ...OFF, QLOO_MOCK: "1", NEXT_PUBLIC_FOCAL_EXTENSION_ID: EXTENSION_ID, ...env },
       },
     ],

@@ -1,25 +1,12 @@
-import type { BrowserContext, Page } from "@playwright/test";
+// The extension in a real Chromium: one press, one read, sealed notes, undo.
+import type { BrowserContext, CDPSession, Page } from "@playwright/test";
 import type { Db } from "@focal-ai/db";
-import {
-  database,
-  DEV_TOKEN,
-  domOrder,
-  expect,
-  labels,
-  logCount,
-  resetDevAccount,
-  SEARCH,
-  setSettings,
-  signIn,
-  SITES,
-  storage,
-  test,
-  visualOrder,
-  WEB,
-} from "../support";
+import { createFact, type FactInput } from "@focal-ai/lens";
+import { database, DEV_TOKEN, expect, FLAT, logCount, pressButton, resetDevAccount, setSettings, signIn, SITES, storage, test, WEB } from "../support";
+import { SITES_PORT } from "../../servers";
 
-const ORIGINAL = ["Olive Garden", "Chili's", "Zuni Café", "House of Prime Rib", "Rintaro", "State Bird Provisions", "Che Fico", "Kin Khao"];
-const QUIET_MS = 6000;
+const DOG: FactInput = { kind: "decided", text: "Bringing a 28 kg dog" };
+const CAR: FactInput = { kind: "decided", text: "Does not own a car" };
 
 let db: Db;
 let devId = "";
@@ -31,206 +18,175 @@ test.beforeEach(async () => {
   devId = await resetDevAccount(db);
 });
 
-const strip = (page: Page) => page.locator('[data-focal="strip"]');
+const know = (...facts: FactInput[]) => db.brief.add(devId, facts.map((f) => createFact(f, "mcp:claude")));
+const presses = () => logCount("POST /api/lens");
+const prompts = async () => (await (await fetch(`http://localhost:${SITES_PORT}/prompts`)).json()) as string[];
 
-test.describe("reorder, labels, strip, undo", () => {
-  test("flex list: lifts the clear match with CSS order, labels it, and Undo restores", async ({ ext, extPage }) => {
+type Node = { nodeId: number; backendNodeId: number; nodeName: string; nodeValue: string; attributes?: string[]; children?: Node[]; shadowRoots?: Node[] };
+
+/** focal's shadow roots are closed, so tests read and click them through DevTools, as a person sees them. */
+async function sealed(page: Page): Promise<{ text(name: string): Promise<string>; click(label: string): Promise<void> }> {
+  const cdp: CDPSession = await page.context().newCDPSession(page);
+  const tree = async () => ((await cdp.send("DOM.getDocument", { depth: -1, pierce: true })) as unknown as { root: Node }).root;
+  const kids = (n: Node) => [...(n.shadowRoots ?? []), ...(n.children ?? [])];
+  const all = (n: Node): Node[] => [n, ...kids(n).flatMap(all)];
+  const text = (n: Node): string => (n.nodeName === "STYLE" ? "" : n.nodeName === "#text" ? n.nodeValue : kids(n).map(text).join(" "));
+  const hosts = async (name?: string) => all(await tree()).filter((n) => (n.shadowRoots?.length ?? 0) > 0 && n.attributes?.some((a, i, l) => a === "data-focal" && (!name || l[i + 1] === name)));
+  return {
+    text: async (name) => (await hosts(name)).map(text).join("\n"),
+    click: async (label) => {
+      const target = (await hosts()).flatMap(all).find((n) => n.nodeName === "BUTTON" && text(n).trim() === label);
+      if (!target) throw new Error(`no button "${label}"`);
+      await cdp.send("DOM.scrollIntoViewIfNeeded", { backendNodeId: target.backendNodeId });
+      const { model } = await cdp.send("DOM.getBoxModel", { backendNodeId: target.backendNodeId });
+      const [x1, y1, , , x2, y2] = model.content as [number, number, number, number, number, number];
+      await page.mouse.click((x1 + x2) / 2, (y1 + y2) / 2);
+    },
+  };
+}
+
+async function open(ext: BrowserContext, url: string): Promise<Page> {
+  const page = await ext.newPage();
+  await page.goto(url);
+  return page;
+}
+
+test.describe("one press", () => {
+  test("nothing happens on a page until the button is pressed", async ({ ext, extPage }) => {
     await signIn(extPage);
-    const page = await ext.newPage();
-    await page.goto(SEARCH);
-    await expect(strip(page)).toBeVisible();
-    await expect(page.locator('[data-focal="strip-text"]')).toHaveText("focal lifted 1 match for your taste");
-
-    expect(await visualOrder(page, ".biz")).toEqual(["Rintaro", ...ORIGINAL.filter((n) => n !== "Rintaro")]);
-    expect(await domOrder(page, ".biz")).toEqual(ORIGINAL);
-    const got = await labels(page, ".biz");
-    expect(Object.keys(got)).toEqual(["Rintaro"]);
-    expect(got.Rintaro).toMatchObject({ badge: "top-pick" });
-    const reason = await page.$eval('.biz[data-name="Rintaro"] [data-focal="label"]', (h) => {
-      const span = h.shadowRoot!.querySelector("span")!;
-      return `${span.textContent} ${span.title}`;
-    });
-    expect(reason).toContain("because you like Fugazi");
-
-    await page.locator('[data-focal="undo"]').click();
-    await expect(page.locator("[data-focal]")).toHaveCount(0);
-    await expect.poll(() => visualOrder(page, ".biz")).toEqual(ORIGINAL);
-  });
-
-  test("block list (ul/li): moves DOM nodes and Undo restores the DOM order", async ({ ext, extPage }) => {
-    await signIn(extPage);
-    const page = await ext.newPage();
-    await page.goto(`${SITES}/block?find_loc=San+Francisco`);
-    await expect(strip(page)).toBeVisible();
-    expect((await domOrder(page, "li.row"))[0]).toBe("Rintaro");
-    await page.locator('[data-focal="undo"]').click();
-    await expect.poll(() => domOrder(page, "li.row")).toEqual(ORIGINAL);
-  });
-
-  test("table rows: reorders without putting non-row elements in the table", async ({ ext, extPage }) => {
-    await signIn(extPage);
-    const page = await ext.newPage();
-    await page.goto(`${SITES}/table?find_loc=San+Francisco`);
-    await expect(strip(page)).toBeVisible();
-    expect((await domOrder(page, "tr.r"))[0]).toBe("Rintaro");
-    expect(await page.$$eval("tbody > :not(tr)", (e) => e.length)).toBe(0);
-  });
-
-  test("Why this order? opens the explanation for this page", async ({ ext, extPage }) => {
-    await signIn(extPage);
-    const page = await ext.newPage();
-    await page.goto(SEARCH);
-    await expect(strip(page)).toBeVisible();
-    const [why] = await Promise.all([ext.waitForEvent("page"), page.locator('[data-focal="why"]').click()]);
-    await why.waitForLoadState();
-    expect(why.url()).toMatch(new RegExp(`^${WEB}/why/[0-9a-f-]{36}$`));
-    await expect(why.getByRole("heading", { level: 1 })).toHaveText("yelp.com");
-    await expect(why.locator('tr[data-outcome="lifted"]')).toContainText("Rintaro");
-  });
-});
-
-test.describe("feedback on lifted cards", () => {
-  test("Not for me saves a dislike from the page, and the card is not lifted again", async ({ ext, extPage }) => {
-    await signIn(extPage);
-    const page = await ext.newPage();
-    await page.goto(SEARCH);
-    const label = page.locator('.biz[data-name="Rintaro"] [data-focal="label"]');
-    await expect(label).toBeVisible();
-    await label.getByRole("button", { name: "Not for me" }).click();
-    await expect(label.getByRole("status")).toHaveText("Saved · not for you");
-
-    const { entries } = await db.profile.load(devId);
-    expect(entries.find((e) => e.name === "Rintaro")).toMatchObject({ strength: "dislike" });
-    const [latest] = await db.profile.activity(devId, { limit: 1 });
-    expect(latest).toMatchObject({ actor: "page", action: "change" });
-
-    await page.reload();
-    await page.waitForTimeout(QUIET_MS);
-    expect(Object.keys(await labels(page, ".biz"))).not.toContain("Rintaro");
-  });
-
-  test("More like this on a liked card saves without downgrading", async ({ ext, extPage }) => {
-    await signIn(extPage);
-    const page = await ext.newPage();
-    await page.goto(SEARCH);
-    const label = page.locator('.biz[data-name="Rintaro"] [data-focal="label"]');
-    await label.getByRole("button", { name: "More like this" }).click();
-    await expect(label.getByRole("status")).toHaveText("Saved · more like this");
-    const { entries } = await db.profile.load(devId);
-    expect(entries.find((e) => e.name === "Rintaro")).toMatchObject({ strength: "like" });
-  });
-});
-
-test.describe("where it must not run", () => {
-  async function untouched(ext: BrowserContext, url: string) {
-    const before = logCount("POST /api/page/identify");
-    const page = await ext.newPage();
-    await page.goto(url);
-    await page.waitForTimeout(QUIET_MS);
-    await expect(page.locator("[data-focal]")).toHaveCount(0);
-    expect(logCount("POST /api/page/identify")).toBe(before);
-  }
-
-  test("signed out", async ({ ext }) => untouched(ext, SEARCH));
-
-  test("a page with a password field", async ({ ext, extPage }) => {
-    await signIn(extPage);
-    await untouched(ext, `${SITES}/login?find_loc=San+Francisco`);
-  });
-
-  test("a never-run site (email)", async ({ ext, extPage }) => {
-    await signIn(extPage);
-    await untouched(ext, "http://mail.google.com/");
-  });
-
-  test("a site on the skip list", async ({ ext, extPage }) => {
-    await signIn(extPage);
-    await setSettings(extPage, { skipSites: ["yelp.com"], siteOff: [], incognito: false });
-    await untouched(ext, SEARCH);
-  });
-
-  test("an unknown site is identified but nothing is ranked or changed", async ({ ext, extPage }) => {
-    await signIn(extPage);
-    const identify = logCount("POST /api/page/identify");
-    const rank = logCount("POST /api/page/rank");
-    const page = await ext.newPage();
-    await page.goto("http://example.org/");
-    await expect.poll(() => logCount("POST /api/page/identify"), { timeout: 15_000 }).toBeGreaterThan(identify);
+    await know(DOG);
+    const before = presses();
+    const page = await open(ext, FLAT);
     await page.waitForTimeout(3000);
-    expect(logCount("POST /api/page/rank")).toBe(rank);
     await expect(page.locator("[data-focal]")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.dataset.focalExtensionId)).toBeUndefined();
+    expect(presses()).toBe(before);
   });
 
-  test("a film grid with no matches is left as the site made it", async ({ ext, extPage }) => {
+  test("notes, highlight and fold appear, the site can't read them, and Original page undoes everything", async ({ ext, extPage }) => {
     await signIn(extPage);
-    const identify = logCount("POST /api/page/identify");
-    const page = await ext.newPage();
-    await page.goto("http://letterboxd.com/films");
-    await expect.poll(() => logCount("POST /api/page/identify"), { timeout: 15_000 }).toBeGreaterThan(identify);
-    await page.waitForTimeout(4000);
+    await know(DOG, CAR);
+    const page = await open(ext, FLAT);
+    const original = await page.evaluate(() => document.documentElement.outerHTML);
+    expect(await pressButton(extPage, FLAT)).toEqual({ ok: true, data: null });
+    await expect(page.locator('#pets [data-focal="note"]')).toBeVisible();
+    await expect(page.locator("#parking")).toBeHidden();
+
+    const focal = await sealed(page);
+    expect(await focal.text("note")).toContain("Your 28 kg dog is well over this limit.");
+    expect(await focal.text("note")).toContain("Because: Bringing a 28 kg dog");
+    expect(await focal.text("panel")).toContain("1 thing to know, 1 part hidden.");
+    // The stand-in model also sent a note with a link; it was dropped on the way.
+    expect(await focal.text("note")).not.toContain("evil.example");
+    const seen = await page.evaluate(() => (window as unknown as { seen(): string }).seen());
+    for (const secret of ["28 kg", "own a car", "over this limit"]) expect(seen).not.toContain(secret);
+
+    // What the user had typed on the page never left it.
+    const sent = (await prompts()).at(-1)!;
+    expect(sent).toContain("Small pets considered");
+    expect(sent).not.toContain("typed-by-the-user");
+
+    await focal.click("Show");
+    await expect(page.locator("#parking")).toBeVisible();
+    await focal.click("Original page");
+    await expect(page.locator("[data-focal]")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.outerHTML)).toBe(original);
+  });
+
+  test("Not true any more opens that fact on the website", async ({ ext, extPage }) => {
+    await signIn(extPage);
+    await know(DOG);
+    const [fact] = await db.brief.list(devId, false);
+    const page = await open(ext, FLAT);
+    await pressButton(extPage, FLAT);
+    await expect(page.locator('[data-focal="note"]')).toBeVisible();
+    const focal = await sealed(page);
+    const [brief] = await Promise.all([ext.waitForEvent("page"), focal.click("Not true any more")]);
+    await expect(brief).toHaveURL(`${WEB}/brief#${fact!.id}`);
+    await expect(brief.locator(`[data-fact="${fact!.id}"]`)).toBeVisible();
+  });
+
+  test("says so when nothing matters, and when the brief is empty", async ({ ext, extPage }) => {
+    await signIn(extPage);
+    const url = `${SITES}/quiet`;
+    const page = await open(ext, url);
+    const focal = await sealed(page);
+    await pressButton(extPage, url);
+    await expect.poll(() => focal.text("panel")).toContain("focal doesn't know anything about you yet.");
+    await know(DOG);
+    await pressButton(extPage, url);
+    await expect.poll(() => focal.text("panel")).toContain("Nothing on this page changes anything for you.");
+    await expect(page.locator('[data-focal="note"]')).toHaveCount(0);
+  });
+
+  test("an app that changes page without reloading loses the old notes", async ({ ext, extPage }) => {
+    await signIn(extPage);
+    await know(DOG);
+    const url = `${SITES}/spa`;
+    const page = await open(ext, url);
+    await pressButton(extPage, url);
+    await expect(page.locator('[data-focal="note"]')).toBeVisible();
+    await page.locator("#next").click();
     await expect(page.locator("[data-focal]")).toHaveCount(0);
   });
 });
 
-test.describe("pages that change", () => {
-  test("infinite scroll: a later match is labelled where it appears and seen items stay put", async ({ ext, extPage }) => {
+test.describe("where it must not read, even when pressed", () => {
+  test("banks, sign-in pages and skipped sites get no script at all", async ({ ext, extPage }) => {
     await signIn(extPage);
-    const page = await ext.newPage();
-    await page.goto(`${SITES}/infinite?find_loc=San+Francisco`);
-    await expect(strip(page)).toBeVisible();
-    const before = await visualOrder(page, ".biz");
-    await page.locator("#more").click();
-    await expect(page.locator('.biz[data-name="Rintaro"] [data-focal="label"]')).toHaveCount(1, { timeout: 20_000 });
-    const after = await visualOrder(page, ".biz");
-    expect(after.slice(0, before.length)).toEqual(before);
-    expect(after.slice(before.length)).toEqual(["Rintaro", "Nari", "Lazy Bear"]);
+    await know(DOG);
+    const before = presses();
+    for (const url of ["http://www.mybank.example/", `${SITES}/login`]) {
+      const page = await open(ext, url);
+      expect(await pressButton(extPage, url), url).toEqual({ ok: false, error: "BLOCKED_SITE" });
+      await expect(page.locator("[data-focal]")).toHaveCount(0);
+    }
+    await setSettings(extPage, { skipSites: ["example.org"] });
+    await open(ext, "http://example.org/");
+    expect(await pressButton(extPage, "http://example.org/")).toEqual({ ok: false, error: "BLOCKED_SITE" });
+    expect(presses()).toBe(before);
   });
 
-  test("single-page navigation: a new list after a URL change is ranked again", async ({ ext, extPage }) => {
+  test("a page with a password field sends nothing", async ({ ext, extPage }) => {
     await signIn(extPage);
-    const page = await ext.newPage();
-    await page.goto(`${SITES}/spa?find_loc=San+Francisco`);
-    await page.waitForTimeout(QUIET_MS);
-    await page.locator("#next").click();
-    await expect(page).toHaveURL(/page=2/);
-    await expect(page.locator('.biz[data-name="Rintaro"] [data-focal="label"]')).toHaveCount(1, { timeout: 20_000 });
-    expect((await visualOrder(page, ".biz"))[0]).toBe("Rintaro");
+    await know(DOG);
+    const before = presses();
+    const url = `${SITES}/members`;
+    const page = await open(ext, url);
+    await pressButton(extPage, url);
+    await expect.poll(async () => (await sealed(page)).text("panel")).toContain("password or payment field");
+    expect(presses()).toBe(before);
+  });
+
+  test("signed out, a press asks to sign in", async ({ ext, extPage }) => {
+    const page = await open(ext, FLAT);
+    await pressButton(extPage, FLAT);
+    await expect.poll(async () => (await sealed(page)).text("panel")).toContain("Sign in to focal first.");
   });
 });
 
 test.describe("website hand-off and popup", () => {
   test("only the focal website can message the extension", async ({ ext, extPage, extensionId }) => {
-    const site = await ext.newPage();
-    await site.goto(SEARCH);
+    const site = await open(ext, FLAT);
     expect(await site.evaluate(() => typeof (globalThis as { chrome?: { runtime?: { sendMessage?: unknown } } }).chrome?.runtime?.sendMessage)).toBe("undefined");
 
-    const focal = await ext.newPage();
-    await focal.goto(`${WEB}/api/health`);
+    const focal = await open(ext, `${WEB}/privacy`);
+    expect(await focal.evaluate(() => document.documentElement.dataset.focalExtensionId)).toBe(extensionId);
     const call = (msg: unknown) =>
       focal.evaluate(([id, m]) => new Promise((resolve) => chrome.runtime.sendMessage(id as string, m, resolve)), [extensionId, msg] as const);
-    expect(await call({ type: "focal:ping" })).toEqual({ ok: true, version: "0.1.0" });
+    expect(await call({ type: "focal:ping" })).toEqual({ ok: true, version: "0.2.0" });
     expect(await call({ type: "focal:session", token: DEV_TOKEN, email: "dev@localhost" })).toEqual({ ok: true });
     expect((await storage(extPage)).session).toMatchObject({ token: DEV_TOKEN });
-    await setSettings(extPage, { skipSites: [], siteOff: [], incognito: true });
-    expect(await call({ type: "focal:settings", settings: { skipSites: ["https://www.Example.com/x"], siteOff: [] } })).toEqual({ ok: true });
-    // The website doesn't manage incognito; the browser's choice is kept.
-    expect((await storage(extPage)).settings).toEqual({ skipSites: ["example.com"], siteOff: [], incognito: true });
+    expect(await call({ type: "focal:settings", settings: { skipSites: ["https://www.Example.com/x"] } })).toEqual({ ok: true });
+    expect((await storage(extPage)).settings).toEqual({ skipSites: ["example.com"] });
     expect(await call({ type: "focal:nope" })).toEqual({ ok: false, error: "bad_message" });
     expect(await call({ type: "focal:signout" })).toEqual({ ok: true });
     expect((await storage(extPage)).session).toBeUndefined();
   });
 
-  test("popup signed out links to sign-in and chat", async ({ ext, extensionId }) => {
-    const popup = await ext.newPage();
-    await popup.goto(`chrome-extension://${extensionId}/popup/popup.html`);
-    await expect(popup.locator("#account")).toContainText("Not signed in");
-    await expect(popup.locator("#account a")).toHaveAttribute("href", `${WEB}/sign-in?from=extension`);
-    await expect(popup.locator("#dashboard")).toHaveAttribute("href", `${WEB}/chat`);
-  });
-
-  async function popupFor(ext: BrowserContext, extPage: Page, extensionId: string, urlPattern: string) {
-    const tab = await extPage.evaluate(async (p) => (await chrome.tabs.query({ url: p }))[0], urlPattern);
-    expect(tab, `tab for ${urlPattern}`).toBeTruthy();
+  async function popupFor(ext: BrowserContext, extPage: Page, extensionId: string, url: string) {
+    const tab = await extPage.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url?.startsWith(u)), url);
+    expect(tab, `tab for ${url}`).toBeTruthy();
     const popup = await ext.newPage();
     // The real popup reads the active tab; point it at the site tab under test.
     await popup.addInitScript((t) => {
@@ -240,36 +196,25 @@ test.describe("website hand-off and popup", () => {
     return popup;
   }
 
-  test("popup on a ranked page: Why works, and switching the site off syncs to the account", async ({ ext, extPage, extensionId, request }) => {
+  test("popup: the button reads the page; signed out it links to sign-in", async ({ ext, extPage, extensionId }) => {
+    await know(DOG);
+    const page = await open(ext, FLAT);
+    const signedOut = await popupFor(ext, extPage, extensionId, FLAT);
+    await expect(signedOut.locator("#account a")).toHaveAttribute("href", `${WEB}/sign-in?from=extension`);
+    await expect(signedOut.locator("#read")).toBeDisabled();
+
     await signIn(extPage);
-    const page = await ext.newPage();
-    await page.goto(SEARCH);
-    await expect(strip(page)).toBeVisible();
-
-    const popup = await popupFor(ext, extPage, extensionId, "http://www.yelp.com/*");
+    const popup = await popupFor(ext, extPage, extensionId, FLAT);
     await expect(popup.locator("#account")).toHaveText("Signed in as dev@localhost");
-    await expect(popup.locator("#site-toggle")).toBeChecked();
-    const [why] = await Promise.all([ext.waitForEvent("page"), popup.locator("#why").click()]);
-    await why.waitForLoadState();
-    expect(why.url()).toMatch(/\/why\/[0-9a-f-]{36}$/);
-
-    const reload = page.waitForEvent("load");
-    await popup.locator("#site-toggle").click();
-    await reload;
-    expect((await storage(extPage)).settings).toMatchObject({ siteOff: ["yelp.com"] });
-    await expect
-      .poll(async () => (await (await request.get("/api/settings", { headers: { authorization: `Bearer ${DEV_TOKEN}` } })).json()).siteOff)
-      .toEqual(["yelp.com"]);
-    await page.waitForTimeout(QUIET_MS);
-    await expect(page.locator("[data-focal]")).toHaveCount(0);
+    await popup.getByRole("button", { name: "Read this page for me" }).click();
+    await expect(page.locator('[data-focal="note"]')).toBeVisible();
   });
 
-  test("popup on a never-run site: the switch is disabled with the reason", async ({ ext, extPage, extensionId }) => {
+  test("popup on a blocked site: the button is off, with the reason", async ({ ext, extPage, extensionId }) => {
     await signIn(extPage);
-    const page = await ext.newPage();
-    await page.goto("http://mail.google.com/");
-    const popup = await popupFor(ext, extPage, extensionId, "http://mail.google.com/*");
-    await expect(popup.locator("#site-toggle")).toBeDisabled();
-    await expect(popup.locator("#site-status")).toHaveText("focal never runs on this kind of site.");
+    await open(ext, "http://www.mybank.example/");
+    const popup = await popupFor(ext, extPage, extensionId, "http://www.mybank.example/");
+    await expect(popup.locator("#read")).toBeDisabled();
+    await expect(popup.locator("#status")).toHaveText("focal never reads banking and payment sites.");
   });
 });

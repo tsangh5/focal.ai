@@ -1,54 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import type { ProfileEntry } from "@focal-ai/core";
+import { useState } from "react";
 import { SkipSites } from "@/components/account/SiteSettings";
-import { ChatPanel } from "@/components/chat/ChatPanel";
+import { BriefEditor } from "@/components/brief/BriefEditor";
 import { ConnectExtension } from "@/components/connect/ConnectExtension";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { getProfile } from "@/lib/client/account";
 import { cn } from "@/lib/utils";
 
-const STEPS = ["Your taste", "Sites to skip", "Extension", "Try it"] as const;
+const STEPS = ["Your brief", "Sites to skip", "Extension", "Try it"] as const;
 
-interface TryLink {
-  label: string;
-  href: string;
-}
-
-/** "Try it now" links matched to what the profile holds; general ones when it's empty. */
-export function tryLinks(entries: ProfileEntry[]): TryLink[] {
-  const types = new Set(entries.filter((e) => e.kind === "thing" && e.strength !== "dislike").map((e) => (e.kind === "thing" ? e.type : "")));
-  const place = entries.find((e) => e.kind === "thing" && e.type === "urn:entity:place" && e.disambiguation);
-  const city = place?.kind === "thing" ? place.disambiguation?.split(",").slice(-2)[0]?.trim() : undefined;
-  const links: TryLink[] = [];
-  if (types.has("urn:entity:place") || types.size === 0) {
-    links.push({
-      label: city ? `Restaurants in ${city} on Yelp` : "Restaurants on Yelp",
-      href: `https://www.yelp.com/search?find_desc=restaurants${city ? `&find_loc=${encodeURIComponent(city)}` : ""}`,
-    });
-  }
-  if (types.has("urn:entity:movie") || types.has("urn:entity:artist") || types.size === 0) {
-    links.push({ label: "Popular films on Letterboxd", href: "https://letterboxd.com/films/popular/" });
-  }
-  if (types.has("urn:entity:tv_show")) links.push({ label: "Most popular TV on IMDb", href: "https://www.imdb.com/chart/tvmeter/" });
-  if (types.has("urn:entity:book")) links.push({ label: "Popular books on Goodreads", href: "https://www.goodreads.com/book/popular_by_date" });
-  if (types.has("urn:entity:podcast")) links.push({ label: "Top podcasts on Podchaser", href: "https://www.podchaser.com/charts/top-podcasts" });
-  if (types.has("urn:entity:destination")) links.push({ label: "Hotels on Booking.com", href: "https://www.booking.com/" });
-  if (types.has("urn:entity:videogame")) links.push({ label: "Top sellers on Steam", href: "https://store.steampowered.com/search/?filter=topsellers" });
-  return links;
-}
-
-/** Account-first onboarding: chat about your taste, pick sites to skip, connect the extension, try it. */
-export function Onboarding({ email, extensionId, accounts }: { email: string; extensionId: string; accounts: boolean }) {
+/** Account-first onboarding: start the brief, pick sites to skip, connect the extension, try it. */
+export function Onboarding({ extensionId, accounts }: { extensionId: string; accounts: boolean }) {
   const [step, setStep] = useState(0);
-  const [entries, setEntries] = useState<ProfileEntry[]>([]);
-
-  useEffect(() => {
-    if (step === 0 || step === 3) void getProfile().then((p) => setEntries(p.entries)).catch(() => {});
-  }, [step]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -73,14 +38,14 @@ export function Onboarding({ email, extensionId, accounts }: { email: string; ex
         </ol>
       </nav>
 
-      {step === 0 ? <ChatPanel email={email} /> : null}
+      {step === 0 ? <BriefEditor /> : null}
       {step === 1 ? <SkipSites extensionId={extensionId} /> : null}
       {step === 2 ? (
         <Card>
           <CardHeader>
             <CardTitle>Connect the extension</CardTitle>
             <CardDescription>
-              Install focal in Chrome, Edge, Brave, Arc or Opera, then connect it to this account so it ranks with your taste.
+              Install focal in Chrome, Edge, Brave, Arc or Opera, then connect it to this account so it can use your brief.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -96,14 +61,13 @@ export function Onboarding({ email, extensionId, accounts }: { email: string; ex
         <Card>
           <CardHeader>
             <CardTitle>Try it now</CardTitle>
-            <CardDescription>Open a list and watch your matches move to the top, each with the reason.</CardDescription>
+            <CardDescription>Open a page you would normally read closely: release notes, a product page, a policy, an apartment listing.</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
-            {tryLinks(entries).map((l) => (
-              <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer" className="text-sm text-accent underline-offset-4 hover:underline">
-                {l.label}
-              </a>
-            ))}
+            <p className="text-sm text-muted">
+              Press the focal button in your browser&apos;s toolbar, then <strong className="text-ink">Read this page for me</strong>, or use Alt+Shift+F. focal adds a short note
+              where one of your facts changes what the page means, and says so when nothing does. <strong className="text-ink">Original page</strong> puts everything back.
+            </p>
           </CardContent>
         </Card>
       ) : null}
@@ -113,9 +77,9 @@ export function Onboarding({ email, extensionId, accounts }: { email: string; ex
           Back
         </Button>
         {step < STEPS.length - 1 ? (
-          <Button onClick={() => setStep((s) => s + 1)}>{step === 0 && entries.length === 0 ? "Skip for now" : "Next"}</Button>
+          <Button onClick={() => setStep((s) => s + 1)}>Next</Button>
         ) : (
-          <Link href="/profile" className={buttonVariants()}>
+          <Link href="/brief" className={buttonVariants()}>
             Done
           </Link>
         )}

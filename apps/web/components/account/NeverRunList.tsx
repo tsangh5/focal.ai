@@ -16,8 +16,7 @@ export function NeverRunList() {
       <CardHeader>
         <CardTitle>Always skipped</CardTitle>
         <CardDescription>
-          focal never runs on these, and it cannot be turned on for them. Nothing from these pages is read or sent
-          anywhere. This is in addition to the sites you skip above.
+          focal never reads these, even if you press the button. Nothing from these pages is sent anywhere. This is in addition to the sites you skip above.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col">

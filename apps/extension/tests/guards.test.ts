@@ -1,24 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { JSDOM } from "jsdom";
-import { checkEligibility } from "../src/guards/eligibility";
+import { blockedReason } from "../src/guards/eligibility";
 import { hasSensitiveField } from "../src/guards/fields";
 import { matchNeverRun } from "@focal-ai/core/neverRun";
-import type { PageOutcome } from "../src/api";
 import { isTrustedOrigin } from "../src/config";
-import { OUTCOME_TEXT, REASON_TEXT } from "../src/popup/reasons";
-import {
-  DEFAULT_SETTINGS,
-  enableSite,
-  hostMatches,
-  isSiteEnabled,
-  normalizeHost,
-  parseSettings,
-  toggleSite,
-  type Settings,
-} from "../src/settings";
+import { reasonText } from "../src/popup/reasons";
+import { DEFAULT_SETTINGS, hostMatches, normalizeHost, parseSettings } from "../src/settings";
 
 const doc = (html: string) => new JSDOM(`<body>${html}</body>`).window.document;
-const base = { settings: DEFAULT_SETTINGS, incognito: false };
 
 describe("never-run list", () => {
   it.each([
@@ -67,7 +56,6 @@ describe("never-run list", () => {
     ["https://chat.openai.com/c/abc", "assistant"],
     ["https://gemini.google.com/app", "assistant"],
     ["https://www.perplexity.ai/search", "assistant"],
-    ["https://github.com/tsangh5/focal.ai", "developer"],
     ["https://console.cloud.google.com/home", "developer"],
     ["https://linear.app/team/issues", "developer"],
     ["https://console.neon.tech/app/projects", "developer"],
@@ -75,17 +63,9 @@ describe("never-run list", () => {
     expect(matchNeverRun(new URL(url))).toBe(category);
   });
 
-  // Re-ordering a search engine's own results fights the page's purpose.
-  it.each([
-    ["https://www.google.com/search?q=ramen", "search-engine"],
-    ["https://google.co.uk/search?q=ramen", "search-engine"],
-    ["https://google.de/", "search-engine"],
-    ["https://maps.google.com/maps", "search-engine"],
-    ["https://www.bing.com/search?q=ramen", "search-engine"],
-    ["https://duckduckgo.com/?q=ramen", "search-engine"],
-    ["https://search.brave.com/search?q=ramen", "search-engine"],
-  ])("%s → %s", (url, category) => {
-    expect(matchNeverRun(new URL(url))).toBe(category);
+  // Google's own subdomains hold personal data; its bare search page doesn't.
+  it.each(["https://calendar.google.com/", "https://photos.google.com/", "https://myactivity.google.com/", "https://contacts.google.co.uk/"])("blocks %s", (url) => {
+    expect(matchNeverRun(new URL(url))).toBe("documents");
   });
 
   // More specific Google hosts keep their own, more accurate reason.
@@ -111,6 +91,10 @@ describe("never-run list", () => {
 
   it.each([
     "https://www.yelp.com/search?find_desc=ramen",
+    "https://github.com/vercel/next.js/releases",
+    "https://www.google.com/search?q=ramen",
+    "https://google.co.uk/search?q=ramen",
+    "https://duckduckgo.com/?q=ramen",
     "https://www.goodreads.com/list/show/1",
     "https://www.imdb.com/chart/top",
     "https://open.spotify.com/playlist/abc",
@@ -186,42 +170,24 @@ describe("payment iframes", () => {
   });
 });
 
-describe("checkEligibility", () => {
+describe("blockedReason", () => {
   it("allows a normal page", () => {
-    expect(checkEligibility({ ...base, url: "https://www.yelp.com/search", document: doc("<p>hi</p>") })).toEqual({ eligible: true });
+    expect(blockedReason("https://www.yelp.com/search", DEFAULT_SETTINGS)).toBeNull();
   });
   it("rejects non-http schemes and bad urls", () => {
-    expect(checkEligibility({ ...base, url: "chrome://extensions" })).toMatchObject({ eligible: false, reason: { kind: "scheme" } });
-    expect(checkEligibility({ ...base, url: "not a url" })).toMatchObject({ eligible: false, reason: { kind: "scheme" } });
+    for (const url of ["chrome://extensions", "file:///etc/passwd", "not a url", ""]) expect(blockedReason(url, DEFAULT_SETTINGS), url).toEqual({ kind: "scheme" });
   });
   it("respects the skip list including subdomains", () => {
     const settings = parseSettings({ skipSites: ["https://www.Reddit.com/"] });
-    expect(checkEligibility({ ...base, settings, url: "https://old.reddit.com/r/books" })).toMatchObject({
-      eligible: false,
-      reason: { kind: "skipped", site: "reddit.com" },
-    });
+    expect(blockedReason("https://old.reddit.com/r/books", settings)).toEqual({ kind: "skipped", site: "reddit.com" });
   });
-  it("respects per-site off from the toolbar", () => {
-    const settings = toggleSite(DEFAULT_SETTINGS, "www.yelp.com", false);
-    expect(checkEligibility({ ...base, settings, url: "https://www.yelp.com/search" })).toMatchObject({
-      eligible: false,
-      reason: { kind: "site-off" },
-    });
-    const back = toggleSite(settings, "yelp.com", true);
-    expect(checkEligibility({ ...base, settings: back, url: "https://www.yelp.com/search" }).eligible).toBe(true);
+  it("the built-in list covers sign-in paths on ordinary sites and focal itself", () => {
+    expect(blockedReason("https://www.yelp.com/login", DEFAULT_SETTINGS)).toEqual({ kind: "never-run", category: "sign-in" });
+    expect(blockedReason("https://focal.example/brief", DEFAULT_SETTINGS, ["focal.example"])).toEqual({ kind: "never-run", category: "focal" });
   });
-  it("is off in incognito unless enabled", () => {
-    expect(checkEligibility({ ...base, incognito: true, url: "https://www.yelp.com/" })).toMatchObject({ reason: { kind: "incognito" } });
-    const settings = { ...DEFAULT_SETTINGS, incognito: true };
-    expect(checkEligibility({ ...base, settings, incognito: true, url: "https://www.yelp.com/" }).eligible).toBe(true);
-  });
-  it("rejects pages with sensitive fields", () => {
-    expect(checkEligibility({ ...base, url: "https://www.yelp.com/", document: doc('<input type="password">') })).toMatchObject({
-      reason: { kind: "sensitive-field" },
-    });
-  });
-  it("never-run beats everything", () => {
-    expect(checkEligibility({ ...base, url: "https://mail.google.com/" })).toMatchObject({ reason: { kind: "never-run", category: "email" } });
+  it("explains itself", () => {
+    expect(reasonText({ kind: "never-run", category: "banking" })).toBe("focal never reads banking and payment sites.");
+    expect(reasonText({ kind: "never-run", category: "developer" })).toContain("this kind of site");
   });
 });
 
@@ -233,12 +199,7 @@ describe("settings helpers", () => {
   });
   it("parses junk safely", () => {
     expect(parseSettings(null)).toEqual(DEFAULT_SETTINGS);
-    expect(parseSettings({ skipSites: ["a.com", 3, "A.com"], incognito: "yes" })).toEqual({
-      siteOn: [],
-      skipSites: ["a.com"],
-      siteOff: [],
-      incognito: false,
-    });
+    expect(parseSettings({ skipSites: ["a.com", 3, "A.com"], siteOn: ["b.com"] })).toEqual({ skipSites: ["a.com"] });
   });
 });
 
@@ -267,77 +228,6 @@ describe("trusted origins for the /connect handoff", () => {
       undefined,
     ]) {
       expect(isTrustedOrigin(o), String(o)).toBe(false);
-    }
-  });
-});
-
-describe("per-site opt-in", () => {
-  const base: Settings = { siteOn: [], skipSites: [], siteOff: [], incognito: false };
-
-  it("is off until the host is enabled", () => {
-    expect(isSiteEnabled(base, "yelp.com")).toBe(false);
-    expect(isSiteEnabled({ ...base, siteOn: ["yelp.com"] }, "yelp.com")).toBe(true);
-  });
-
-  it("covers subdomains of an enabled host", () => {
-    const on = { ...base, siteOn: ["yelp.com"] };
-    expect(isSiteEnabled(on, "www.yelp.com")).toBe(true);
-    expect(isSiteEnabled(on, "uk.yelp.com")).toBe(true);
-    expect(isSiteEnabled(on, "notyelp.com")).toBe(false);
-    // A look-alike parent must not be enabled by a child.
-    expect(isSiteEnabled({ ...base, siteOn: ["uk.yelp.com"] }, "yelp.com")).toBe(false);
-  });
-
-  it("enabling clears a previous decline, and declining clears a previous enable", () => {
-    const declined = enableSite(base, "Yelp.com", false);
-    expect(declined).toMatchObject({ siteOn: [], siteOff: ["yelp.com"] });
-
-    const enabled = enableSite(declined, "yelp.com", true);
-    expect(enabled).toMatchObject({ siteOn: ["yelp.com"], siteOff: [] });
-
-    const again = enableSite(enabled, "yelp.com", false);
-    expect(again).toMatchObject({ siteOn: [], siteOff: ["yelp.com"] });
-  });
-
-  it("never enables a host the never-run list covers", () => {
-    // Policy wins over preference: enabling google.com cannot make focal run.
-    const on = { ...base, siteOn: ["google.com"] };
-    expect(isSiteEnabled(on, "google.com")).toBe(true);
-    expect(
-      checkEligibility({ settings: on, incognito: false, url: "https://www.google.com/search?q=ramen" }).eligible,
-    ).toBe(false);
-  });
-
-  it("a declined or skipped host stays ineligible even if also enabled", () => {
-    const skipped = { ...base, siteOn: ["yelp.com"], skipSites: ["yelp.com"] };
-    expect(checkEligibility({ settings: skipped, incognito: false, url: "https://www.yelp.com/search" }).eligible).toBe(
-      false,
-    );
-  });
-});
-
-describe("popup explanations", () => {
-  it("has text for every outcome focal can report", () => {
-    const outcomes: PageOutcome[] = [
-      "lifted",
-      "nothing-to-lift",
-      "no-list",
-      "not-a-list",
-      "no-signals",
-      "error",
-      "signed-out",
-    ];
-    for (const o of outcomes) expect(OUTCOME_TEXT).toHaveProperty(o);
-    // "lifted" is phrased in the popup with the count, so its table entry is blank.
-    expect(OUTCOME_TEXT.lifted).toBe("");
-    for (const o of outcomes.filter((x) => x !== "lifted")) {
-      expect(OUTCOME_TEXT[o].length, o).toBeGreaterThan(10);
-    }
-  });
-
-  it("has text for every reason focal declines to run", () => {
-    for (const kind of ["scheme", "never-run", "skipped", "site-off", "incognito", "sensitive-field"] as const) {
-      expect(REASON_TEXT[kind].length, kind).toBeGreaterThan(10);
     }
   });
 });
