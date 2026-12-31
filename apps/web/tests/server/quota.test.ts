@@ -36,7 +36,7 @@ describe("quota exhaustion", () => {
   });
 
   it("meters the two separately", () => {
-    expect(Object.keys(FREE_ALLOWANCE).sort()).toEqual(["chat", "rank"]);
+    expect(Object.keys(FREE_ALLOWANCE).sort()).toEqual(["chat", "lens", "rank"]);
     for (const n of Object.values(FREE_ALLOWANCE)) expect(n).toBeGreaterThan(0);
   });
 });

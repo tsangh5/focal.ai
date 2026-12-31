@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Db } from "@focal-ai/db";
-import { database, expect, resetDevAccount, SEARCH, signIn, storage, test, WEB } from "../support";
+import { database, expect, resetDevAccount, FLAT, pressButton, signIn, storage, test, WEB } from "../support";
 
 let db: Db;
 let devId = "";
@@ -33,10 +33,11 @@ test.describe("landing and header", () => {
   test("header links reach every account page", async ({ page }) => {
     await page.goto("/chat");
     for (const [name, path, heading] of [
+      ["Brief", "/brief", "Your brief"],
       ["Profile", "/profile", "Your taste"],
       ["Activity", "/activity", "Activity"],
       ["Settings", "/settings", "Settings"],
-      ["Chat", "/chat", "Tell focal what you like"],
+      ["Chat", "/chat", "Tell Iris what you like"],
     ] as const) {
       await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name, exact: true }).click();
       await expect(page).toHaveURL(`${WEB}${path}`);
@@ -69,7 +70,7 @@ test.describe("landing and header", () => {
 test.describe("chat", () => {
   test("controls are labelled, and a missing model is reported", async ({ page }) => {
     await page.goto("/chat");
-    await expect(page.getByRole("textbox", { name: "Tell focal what you like" })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Tell Iris what you like" })).toBeVisible();
     await page.getByRole("button", { name: "I love Fugazi" }).click();
     await expect(page.getByText("Chat isn't configured on this server yet.")).toBeVisible();
   });
@@ -79,7 +80,7 @@ test.describe("chat", () => {
       route.fulfill({ json: { reply: "Saved Fugazi as a love.", events: [], provider: "groq" } }),
     );
     await page.goto("/chat");
-    await page.getByRole("textbox", { name: "Tell focal what you like" }).fill("I love Fugazi");
+    await page.getByRole("textbox", { name: "Tell Iris what you like" }).fill("I love Fugazi");
     await page.getByRole("button", { name: "Send message" }).click();
     await expect(page.locator('[data-role="assistant"]').filter({ hasText: "Saved Fugazi as a love." })).toBeVisible();
   });
@@ -134,17 +135,17 @@ test.describe("profile, activity and settings", () => {
     await signIn(extPage);
     const settings = await ext.newPage();
     await settings.goto(`${WEB}/settings`);
-    await settings.getByRole("textbox", { name: "Site to skip" }).fill("https://www.yelp.com/search");
+    await settings.getByRole("textbox", { name: "Site to skip" }).fill("https://www.flats.example/flat");
     await settings.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(settings.locator('[data-host="yelp.com"]')).toBeVisible();
-    await expect.poll(async () => ((await storage(extPage)).settings as { skipSites?: string[] } | undefined)?.skipSites).toEqual(["yelp.com"]);
+    await expect(settings.locator('[data-host="flats.example"]')).toBeVisible();
+    await expect.poll(async () => ((await storage(extPage)).settings as { skipSites?: string[] } | undefined)?.skipSites).toEqual(["flats.example"]);
 
     const page = await ext.newPage();
-    await page.goto(SEARCH);
-    await page.waitForTimeout(5000);
+    await page.goto(FLAT);
+    expect(await pressButton(extPage, FLAT)).toEqual({ ok: false, error: "BLOCKED_SITE" });
     await expect(page.locator("[data-focal]")).toHaveCount(0);
 
-    await settings.getByRole("button", { name: "Remove yelp.com" }).click();
+    await settings.getByRole("button", { name: "Remove flats.example" }).click();
     await expect(settings.getByText("You aren't skipping any sites.")).toBeVisible();
   });
 
@@ -158,20 +159,59 @@ test.describe("profile, activity and settings", () => {
 });
 
 test.describe("onboarding", () => {
-  test("walks through taste, sites to skip, extension and try-it links", async ({ page }) => {
+  test("walks through the brief, sites to skip, extension and first press", async ({ page }) => {
     await page.goto("/onboarding");
     const steps = page.getByRole("navigation", { name: "Onboarding steps" });
-    await expect(steps.getByRole("button", { name: "1. Your taste" })).toHaveAttribute("aria-current", "step");
-    await expect(page.getByRole("heading", { name: "Tell focal what you like" })).toBeVisible();
+    await expect(steps.getByRole("button", { name: "1. Your brief" })).toHaveAttribute("aria-current", "step");
+    await expect(page.getByText("Add a fact", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await expect(page.getByText("Sites to skip", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await expect(page.getByText("Connect the extension")).toBeVisible();
     await page.getByRole("button", { name: "Next", exact: true }).click();
-    // The demo profile likes a restaurant and loves a band: restaurant and film lists.
-    await expect(page.getByRole("link", { name: "Restaurants on Yelp" })).toHaveAttribute("href", "https://www.yelp.com/search?find_desc=restaurants");
-    await expect(page.getByRole("link", { name: "Popular films on Letterboxd" })).toBeVisible();
+    await expect(page.getByText("Read this page for me")).toBeVisible();
     await page.getByRole("link", { name: "Done" }).click();
-    await expect(page).toHaveURL(`${WEB}/profile`);
+    await expect(page).toHaveURL(`${WEB}/brief`);
+  });
+});
+
+test.describe("brief", () => {
+  test("add, edit and delete a fact", async ({ page }) => {
+    await page.goto("/brief");
+    await page.getByRole("textbox", { name: "Fact" }).fill("Moving with a 28 kg dog");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    const fact = page.locator("[data-fact]");
+    await expect(fact).toContainText("Moving with a 28 kg dog");
+    await fact.getByRole("button", { name: /^Edit/ }).click();
+    await fact.getByRole("textbox", { name: "Fact" }).fill("Moving with a 30 kg dog");
+    await fact.getByRole("checkbox", { name: "Private" }).check();
+    await fact.getByRole("button", { name: "Save" }).click();
+    await expect(fact).toContainText("Moving with a 30 kg dog");
+    await expect(fact).toContainText("Private");
+    await fact.getByRole("button", { name: /^Delete/ }).click();
+    await expect(page.getByText("Your brief is empty")).toBeVisible();
+    expect(await db.brief.list(devId, false)).toEqual([]);
+  });
+
+  test("what an assistant writes shows up, and what it removes can be put back", async ({ page }) => {
+    const mcp = await assistant();
+    await mcp.callTool({ name: "add_facts", arguments: { facts: [{ kind: "limit", text: "Rent up to 1,500 euros" }] } });
+    const [fact] = await db.brief.list(devId, false);
+    await mcp.callTool({ name: "remove_fact", arguments: { id: fact!.id } });
+    await mcp.close();
+    await page.goto("/brief");
+    await page.getByRole("button", { name: "Put back Rent up to 1,500 euros" }).click();
+    await expect(page.locator("[data-fact]")).toContainText("Rent up to 1,500 euros");
+    await expect(page.locator("[data-fact]")).toContainText("From Assistant");
+  });
+
+  test("import: pick which facts to keep", async ({ page }) => {
+    await page.goto("/brief");
+    await page.getByRole("textbox", { name: "Memory export" }).fill("The user is moving to Lisbon in March and has asthma.");
+    await page.getByRole("button", { name: "Find facts" }).click();
+    await page.getByRole("checkbox", { name: /Has asthma/ }).uncheck();
+    await page.getByRole("button", { name: "Keep 1 fact" }).click();
+    await expect(page.locator("[data-fact]")).toContainText("Moving to Lisbon in March");
+    expect((await db.brief.list(devId, false)).map((f) => f.text)).toEqual(["Moving to Lisbon in March"]);
   });
 });

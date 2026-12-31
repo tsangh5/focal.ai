@@ -14,7 +14,8 @@ test("identify allows 30 requests a minute per user, then 429 with Retry-After",
   for (let i = 0; i < 40 && !limited; i++) {
     const res = await request.post("/api/page/identify", { headers: { authorization: `Bearer ${DEV_TOKEN}` }, data: body });
     if (res.status() === 429) limited = res;
-    else expect(res.status()).toBe(200);
+    // 402: the free allowance is smaller than the per-minute budget, and is checked after it.
+    else expect([200, 402]).toContain(res.status());
   }
   expect(limited, "never rate limited").toBeTruthy();
   expect(Number(limited!.headers()["retry-after"])).toBeGreaterThan(0);

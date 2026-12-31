@@ -19,6 +19,8 @@ focal.ai rewrites the DOM of any page before it reaches your eyes, so every site
 </div>
 
 > [!NOTE]
+> **The product is changing.** focal is becoming a button you press on any page: it reads the page against a short **brief** of facts your assistant keeps about you, and adds notes where one of them changes what the page means. The extension, `/brief`, `/api/lens` and [`packages/lens`](packages/lens) are the new product. The taste ranking described below is still on the website and MCP server, but the extension no longer uses it.
+>
 > **focal.ai is pre-release.** The hosted Studio (taste profile plus re-ranked demo pages) is implemented and runnable locally today: mock mode works with zero keys. The browser extension and MCP server are still in development. See [`docs/development.md`](docs/development.md) for run instructions and [`docs/status.md`](docs/status.md) for live status.
 
 ---

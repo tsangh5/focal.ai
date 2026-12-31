@@ -12,11 +12,11 @@ describe.skipIf(!DATABASE_URL)("packages/db against Postgres", () => {
 
   describe("migrations", () => {
     it("apply from empty and are idempotent", async () => {
-      expect(loadMigrations().map((m) => m.name)).toEqual(["0001_init.sql", "0002_extension_sessions.sql"]);
+      expect(loadMigrations().map((m) => m.name)).toEqual(["0001_init.sql", "0002_extension_sessions.sql", "0003_free_tier_usage.sql", "0004_brief.sql"]);
       expect(await migrate(db.sql)).toEqual([]);
       const tables = await db.sql`SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() ORDER BY 1`;
       expect(tables.map((t) => t.table_name)).toEqual([
-        "activity_events", "extension_sessions", "layouts", "page_results", "profile_entries", "resolution_cache", "schema_migrations", "site_settings", "users",
+        "activity_events", "brief_facts", "extension_sessions", "layouts", "page_results", "profile_entries", "resolution_cache", "schema_migrations", "site_settings", "usage_counters", "users",
       ]);
     });
   });
@@ -28,6 +28,38 @@ describe.skipIf(!DATABASE_URL)("packages/db against Postgres", () => {
       expect(b.id).toBe(a.id);
       expect(b.authIds).toEqual({ google: "g1", email: "ana@example.com" });
       expect((await db.users.byEmail("ANA@example.com"))?.id).toBe(a.id);
+    });
+  });
+
+  describe("brief", () => {
+    const fact = (text: string) => ({ id: crypto.randomUUID(), kind: "now" as const, text, private: false, source: "mcp:claude", createdAt: "2026-12-31T10:00:00.000Z", updatedAt: "2026-12-31T10:00:00.000Z", expiresAt: "2027-03-31T00:00:00.000Z", removedAt: null });
+
+    it("adds, edits, sets aside, restores and erases, for its owner only", async () => {
+      const u = await db.users.upsert("brief@example.com");
+      const other = await db.users.upsert("brief-other@example.com");
+      const f = fact("Moving to Lisbon");
+      await db.brief.add(u.id, [f]);
+      expect(await db.brief.list(u.id)).toEqual([f]);
+
+      expect(await db.brief.edit(other.id, f.id, { text: "Hijacked" })).toBeNull();
+      expect(await db.brief.setRemoved(other.id, f.id, true)).toBe(false);
+      expect(await db.brief.erase(other.id, f.id)).toBe(false);
+
+      expect(await db.brief.edit(u.id, f.id, { private: true })).toMatchObject({ text: "Moving to Lisbon", private: true, expiresAt: f.expiresAt });
+      expect(await db.brief.edit(u.id, f.id, { expiresAt: null })).toMatchObject({ private: true, expiresAt: null });
+
+      expect(await db.brief.setRemoved(u.id, f.id, true)).toBe(true);
+      expect(await db.brief.list(u.id)).toEqual([]);
+      expect(await db.brief.list(u.id, true)).toHaveLength(1);
+      expect(await db.brief.setRemoved(u.id, f.id, false)).toBe(true);
+      expect((await db.profile.export(u.id)).brief).toMatchObject([{ text: "Moving to Lisbon" }]);
+      expect(await db.brief.erase(u.id, f.id)).toBe(true);
+      expect(await db.brief.list(u.id, true)).toEqual([]);
+    });
+
+    it("meters pages read by the lens", async () => {
+      const u = await db.users.upsert("lens-usage@example.com");
+      expect(await db.usage.bump(u.id, "lens")).toBe(1);
     });
   });
 

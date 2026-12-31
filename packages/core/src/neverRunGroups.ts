@@ -25,13 +25,12 @@ const GROUP_COPY: Record<NeverRunCategory, { label: string; description: string;
   government: { label: "Government", description: "Any .gov, .mil or national equivalent.", pattern: true },
   email: { label: "Email", description: "Webmail of any kind." },
   messaging: { label: "Messaging", description: "Chat and conferencing apps." },
-  documents: { label: "Documents and storage", description: "Docs, drives and note apps." },
+  documents: { label: "Documents and storage", description: "Docs, drives, calendars and note apps.", pattern: true },
   passwords: { label: "Password managers", description: "Vaults and password managers." },
   "sign-in": { label: "Sign-in and checkout", description: "Login, registration, payment and account pages.", pattern: true },
   assistant: { label: "AI assistants", description: "Chat transcripts are as private as email.", pattern: false },
-  developer: { label: "Developer tools", description: "Repos, cloud consoles, dashboards, and local or LAN addresses.", pattern: true },
-  "search-engine": { label: "Search engines", description: "Re-ordering their results would fight the page's purpose. Includes all Google domains.", pattern: true },
-  focal: { label: "focal itself", description: "focal never ranks its own website.", pattern: true },
+  developer: { label: "Developer tools", description: "Cloud consoles, dashboards, and local or LAN addresses.", pattern: true },
+  focal: { label: "focal itself", description: "focal never reads its own website.", pattern: true },
 };
 
 export const NEVER_RUN_GROUPS: NeverRunGroup[] = (Object.keys(GROUP_COPY) as NeverRunCategory[]).map((category) => ({

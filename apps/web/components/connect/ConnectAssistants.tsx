@@ -60,7 +60,7 @@ export function ConnectAssistants({ mcpUrl }: { mcpUrl: string }) {
     },
     {
       name: "Claude Code plugin",
-      steps: ["Adds the server plus a skill that tells Claude when to use your taste profile. Run inside Claude Code:"],
+      steps: ["Adds the server plus a skill that tells Claude when to use your brief and taste profile. Run inside Claude Code:"],
       commands: [
         { label: "marketplace command", value: "/plugin marketplace add tsangh5/focal.ai" },
         { label: "install command", value: "/plugin install focal@focal" },
@@ -72,7 +72,7 @@ export function ConnectAssistants({ mcpUrl }: { mcpUrl: string }) {
     <div className="flex flex-col gap-4">
       <CopyField value={mcpUrl} label="server URL" />
       <p className="text-sm text-muted-foreground">
-        Assistants can read your profile, save things and vibes, and propose rules. Every change shows in your activity as{" "}
+        Once connected, ask your assistant to &ldquo;fill in my focal brief from what you know about me&rdquo;. It can read and update your brief, and anything it removes can be put back. It can also save tastes and propose rules, which show in your activity as{" "}
         <Badge variant="secondary">via Claude</Badge> or <Badge variant="secondary">via ChatGPT</Badge> and can be undone.
         Rules stay pending until you approve them, and assistants can&apos;t change your settings.
       </p>

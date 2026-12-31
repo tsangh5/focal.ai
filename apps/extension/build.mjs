@@ -20,6 +20,14 @@ const DEFAULT_ORIGIN = "https://focal-ai.vercel.app";
 const origin = (process.env.FOCAL_ORIGIN ?? DEFAULT_ORIGIN).replace(/\/$/, "");
 /** Shipped sites, always trusted for the /connect handoff regardless of build origin. */
 const PUBLIC_ORIGINS = ["https://focal-ai.vercel.app/*", "https://focal.ai/*"];
+const FOCAL_SITES = [...new Set([`${origin}/*`, ...PUBLIC_ORIGINS])];
+/**
+ * Browser tests can't click the toolbar button, which is what grants access to
+ * a tab, so their build asks for its fixture sites up front. Never set this for
+ * a build people install; `--zip` refuses it.
+ */
+const TEST_SITES = (process.env.FOCAL_TEST_SITES ?? "").split(",").filter(Boolean);
+if (TEST_SITES.length > 0 && process.argv.includes("--zip")) throw new Error("FOCAL_TEST_SITES is for browser tests only");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
 rmSync(out, { recursive: true, force: true });
@@ -34,7 +42,8 @@ const common = {
 };
 
 await build({ ...common, entryPoints: [join(root, "src/background.ts")], outfile: join(out, "background.js"), format: "esm" });
-await build({ ...common, entryPoints: [join(root, "src/content.ts")], outfile: join(out, "content.js"), format: "iife" });
+await build({ ...common, entryPoints: [join(root, "src/lens/main.ts")], outfile: join(out, "lens.js"), format: "iife" });
+await build({ ...common, entryPoints: [join(root, "src/announce.ts")], outfile: join(out, "announce.js"), format: "iife" });
 await build({ ...common, entryPoints: [join(root, "src/popup/popup.ts")], outfile: join(out, "popup/popup.js"), format: "esm" });
 copyFileSync(join(root, "src/popup/popup.html"), join(out, "popup/popup.html"));
 
@@ -65,19 +74,23 @@ const manifest = {
   manifest_version: 3,
   key: PUBLIC_KEY,
   name: "focal",
-  description: "Lifts the items that match your taste to the top of any list.",
+  description: "Press a button on any page, and focal points out what matters because of who you are and what you're doing.",
   version: pkg.version,
   minimum_chrome_version: "120",
-  permissions: ["storage", "tabs"],
-  host_permissions: ["<all_urls>"],
+  // No standing access to any site: activeTab opens the one tab the user
+  // presses the button on. The host permission is focal's own API.
+  permissions: ["storage", "activeTab", "scripting"],
+  host_permissions: [`${origin}/*`, ...TEST_SITES],
+  commands: { "read-page": { suggested_key: { default: "Alt+Shift+F" }, description: "Read this page for me" } },
   background: { service_worker: "background.js", type: "module" },
-  content_scripts: [{ matches: ["http://*/*", "https://*/*"], js: ["content.js"], run_at: "document_idle" }],
+  // focal's own site only, so /connect can find the extension.
+  content_scripts: [{ matches: FOCAL_SITES, js: ["announce.js"], run_at: "document_idle" }],
   icons,
   action: { default_title: "focal", default_popup: "popup/popup.html", default_icon: icons },
   // The build origin plus the deployed sites. A local build would otherwise
   // trust only localhost, so /connect on the real site could never hand the
   // extension a session. background.ts still checks sender.origin per message.
-  externally_connectable: { matches: [...new Set([`${origin}/*`, ...PUBLIC_ORIGINS])] },
+  externally_connectable: { matches: FOCAL_SITES },
   incognito: "spanning",
 };
 writeFileSync(join(out, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);

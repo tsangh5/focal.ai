@@ -1,6 +1,7 @@
 import type { HostedDeps, RankedListItem } from "@focal-ai/mcp/hosted";
 import type { Db } from "@focal-ai/db";
 import type { EntrySource } from "@focal-ai/core";
+import { dbBriefStore } from "../brief/store";
 import { dbProfileStore } from "../chat/store";
 import { rankPage } from "../page/rank";
 import { getQlooClient } from "../qloo";
@@ -13,6 +14,7 @@ export function mcpDeps(db: Db, userId: string, client: string): HostedDeps {
     actor: `mcp:${client}` as EntrySource,
     loadProfile: () => store.load(),
     commit: (next, event) => store.commit(next, event),
+    brief: dbBriefStore(db, userId),
     async rankList({ type, items, city }, profile) {
       const result = await rankPage(
         {

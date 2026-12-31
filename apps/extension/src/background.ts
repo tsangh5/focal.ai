@@ -1,140 +1,95 @@
-import type { BackgroundReply, ContentMessage, ExternalMessage } from "./api";
-import { FOCAL_ORIGIN, isTrustedOrigin } from "./config";
-import { applyPendingSites, enableSite, parseSettings, type Settings } from "./settings";
-import { getOwnKeys, getPendingSites, getSession, getSettings, setPendingSites, setSession, setSettings, setTabOutcome, setTabResult, type PendingSites } from "./storage";
+import type { ExtensionMessage, ExternalMessage, LensResponse, Reply } from "./api";
+import { FOCAL_HOSTS, FOCAL_ORIGIN, isTrustedOrigin } from "./config";
+import { blockedReason } from "./guards/eligibility";
+import { parseSettings } from "./settings";
+import { getOwnKey, getSession, getSettings, setSession, setSettings } from "./storage";
 
-/** A hung server must not pin a run (and its chip) forever. */
 const FETCH_TIMEOUT_MS = 15_000;
-/** A first rank of a new list resolves every name with Qloo, which can take well over 15 s. */
-const RANK_TIMEOUT_MS = 45_000;
+/** Reading a long page takes the model a while. */
+const LENS_TIMEOUT_MS = 110_000;
 
-async function call<T>(
-  method: "GET" | "POST" | "PUT",
-  path: string,
-  body?: unknown,
-  timeoutMs = FETCH_TIMEOUT_MS,
-  extraHeaders: Record<string, string> = {},
-): Promise<BackgroundReply<T>> {
+async function call<T>(method: "GET" | "POST", path: string, body?: unknown, timeoutMs = FETCH_TIMEOUT_MS): Promise<Reply<T>> {
   const session = await getSession();
-  if (!session) return { ok: false, error: "signed_out", status: 401 };
+  if (!session) return { ok: false, error: "UNAUTHORIZED" };
+  const key = method === "POST" ? await getOwnKey() : "";
   try {
     const res = await fetch(`${FOCAL_ORIGIN}${path}`, {
       method,
-      headers: { "content-type": "application/json", authorization: `Bearer ${session.token}`, ...extraHeaders },
+      headers: { "content-type": "application/json", authorization: `Bearer ${session.token}`, ...(key ? { "x-focal-anthropic-key": key } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      // The abort rejects fetch (or the body read) into the catch below.
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (res.status === 401) await setSession(null);
-    if (!res.ok) return { ok: false, error: `http_${res.status}`, status: res.status };
+    if (!res.ok) {
+      const { error } = ((await res.json().catch(() => null)) ?? {}) as { error?: { code?: string; message?: string } };
+      return { ok: false, error: error?.code ?? `HTTP_${res.status}`, ...(error?.message ? { message: error.message } : {}) };
+    }
     return { ok: true, data: (await res.json()) as T };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "network_error" };
+  } catch {
+    return { ok: false, error: "NETWORK" };
   }
 }
 
-const post = <T>(path: string, body: unknown, timeoutMs?: number, headers?: Record<string, string>) =>
-  call<T>("POST", path, body, timeoutMs, headers);
-
-const SETTINGS_REFRESH_MS = 5 * 60 * 1000;
-/** When a pull last succeeded. A failed one leaves it, so the next run tries again. */
-let settingsFetchedAt = 0;
-let settingsPulling = false;
+/** Skipped sites are edited on the website; pick up changes without holding up a press. */
+async function refreshSettings(): Promise<void> {
+  const res = await call<{ skipSites: string[] }>("GET", "/api/settings");
+  if (res.ok) await setSettings(parseSettings(res.data));
+}
 
 /**
- * The per-site lists live on the server (edited on the website); keep the
- * local copy fresh so eligibility checks never wait on it. Incognito stays a
- * per-browser choice. One pull at a time: identify calls that arrive while one
- * is out don't start another.
+ * Tabs whose user has just pressed the button. A page script is only answered
+ * once per press, so nothing in a page can ask for the brief on its own.
  */
-async function refreshSettings(force = false): Promise<void> {
-  if (!force && (settingsPulling || Date.now() - settingsFetchedAt < SETTINGS_REFRESH_MS)) return;
-  settingsPulling = true;
+const pressed = new Set<number>();
+
+/**
+ * One press. Chrome grants access to this one tab because the user opened the
+ * menu or used the shortcut on it; focal holds no standing access to any site.
+ */
+async function readPage(tabId: number): Promise<Reply<null>> {
+  const tab = await chrome.tabs.get(tabId);
+  const settings = await getSettings();
+  if (!tab.url || blockedReason(tab.url, settings, FOCAL_HOSTS)) return { ok: false, error: "BLOCKED_SITE" };
+  void refreshSettings();
+  pressed.add(tabId);
   try {
-    const decisionsBefore = siteDecisions;
-    const res = await call<{ siteOn: string[]; skipSites: string[]; siteOff: string[] }>("GET", "/api/settings");
-    // A decision made while the pull was out may already be stored and no
-    // longer pending, yet missing from this answer; the next pull will see it.
-    if (!res.ok || siteDecisions !== decisionsBefore) return;
-    const current = await getSettings();
-    const pending = await getPendingSites();
-    const merged = applyPendingSites(parseSettings({ ...res.data, incognito: current.incognito }), pending);
-    await setSettings(merged);
-    settingsFetchedAt = Date.now();
-    if (Object.keys(pending).length > 0) await pushSettings(merged, pending);
-  } finally {
-    settingsPulling = false;
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["lens.js"] });
+    return { ok: true, data: null };
+  } catch {
+    pressed.delete(tabId);
+    return { ok: false, error: "CANNOT_READ" };
   }
 }
 
-/**
- * Mirrors the site lists to the account. Once stored, the `pushed` decisions
- * stop being pending, unless the user changed them again meanwhile.
- */
-async function pushSettings(settings: Settings, pushed: PendingSites = {}): Promise<boolean> {
-  const { siteOn, skipSites, siteOff } = settings;
-  const res = await call("PUT", "/api/settings", { siteOn, skipSites, siteOff });
-  if (!res.ok) return false;
-  const pending = await getPendingSites();
-  for (const [host, on] of Object.entries(pushed)) if (pending[host] === on) delete pending[host];
-  await setPendingSites(pending);
-  return true;
-}
-
-/** Site decisions made so far, so a pull can tell one happened while it was out. */
-let siteDecisions = 0;
-
-/** Saves a site decision here first, then on the account; it stays pending until stored there. */
-async function decideSite(host: string, on: boolean): Promise<void> {
-  siteDecisions++;
-  const settings = enableSite(await getSettings(), host, on);
-  await setSettings(settings);
-  const key = settings[on ? "siteOn" : "siteOff"].at(-1)!;
-  await setPendingSites({ ...(await getPendingSites()), [key]: on });
-  await pushSettings(settings, { [key]: on });
-}
-
-chrome.runtime.onMessage.addListener((msg: ContentMessage, sender, sendResponse) => {
-  const tabId = sender.tab?.id;
+chrome.runtime.onMessage.addListener((msg: ExtensionMessage, sender, sendResponse) => {
   switch (msg.type) {
-    case "identify":
-      void refreshSettings();
-      // Their key, their quota: attached per request, never stored server-side.
-      void getOwnKeys()
-        .then((keys) => post("/api/page/identify", msg.body, undefined, keys.jev ? { "x-focal-jev-key": keys.jev } : {}))
-        .then(sendResponse);
+    case "read-page":
+      // Only the popup, never a page script, can start a read.
+      if (sender.tab && !sender.url?.startsWith(chrome.runtime.getURL(""))) return false;
+      void readPage(msg.tabId).then(sendResponse);
       return true;
-    case "rank":
-      void post("/api/page/rank", msg.body, RANK_TIMEOUT_MS).then(sendResponse);
-      return true;
-    case "feedback":
-      void post("/api/feedback", msg.body).then(sendResponse);
-      return true;
-    case "page-result":
-      if (tabId !== undefined) void setTabResult(tabId, { pageResultId: msg.pageResultId, lifted: msg.lifted });
-      return false;
-    case "open-why":
-      void chrome.tabs.create({ url: `${FOCAL_ORIGIN}/why/${encodeURIComponent(msg.pageResultId)}` });
-      return false;
-    case "enable-site": {
-      // Persist first, then mirror to the account so the website's settings
-      // page agrees. The caller re-runs (or reloads) once this resolves.
-      void decideSite(msg.host, msg.on)
-        .then(() => sendResponse({ ok: true }))
-        .catch(() => sendResponse({ ok: false, error: "save_failed" }));
+    case "lens": {
+      const tabId = sender.tab?.id;
+      if (tabId === undefined || sender.frameId !== 0 || !pressed.delete(tabId)) {
+        sendResponse({ ok: false, error: "NOT_ASKED" } satisfies Reply<LensResponse>);
+        return false;
+      }
+      void call<LensResponse>("POST", "/api/lens", msg.page, LENS_TIMEOUT_MS).then(sendResponse);
       return true;
     }
-    case "page-outcome":
-      if (tabId !== undefined) void setTabOutcome(tabId, msg.outcome);
+    case "open-fact":
+      void chrome.tabs.create({ url: `${FOCAL_ORIGIN}/brief#${encodeURIComponent(msg.id)}` });
       return false;
-    case "sync-settings":
-      void getSettings()
-        .then((settings) => pushSettings(settings))
-        .then(() => sendResponse({ ok: true }));
-      return true;
+    case "open-focal":
+      void chrome.tabs.create({ url: `${FOCAL_ORIGIN}/${msg.to === "sign-in" ? "sign-in?from=extension" : "brief"}` });
+      return false;
     default:
       return false;
   }
+});
+
+chrome.commands?.onCommand.addListener((command, tab) => {
+  if (command === "read-page" && tab?.id !== undefined) void readPage(tab.id);
 });
 
 chrome.runtime.onMessageExternal.addListener((msg: ExternalMessage, sender, sendResponse) => {
@@ -146,22 +101,14 @@ chrome.runtime.onMessageExternal.addListener((msg: ExternalMessage, sender, send
     case "focal:session":
       if (typeof msg.token !== "string" || !msg.token) break;
       void setSession({ token: msg.token, email: msg.email, savedAt: new Date().toISOString() })
-        .then(() => refreshSettings(true))
+        .then(refreshSettings)
         .then(() => sendResponse({ ok: true }));
       return true;
     case "focal:signout":
       void setSession(null).then(() => sendResponse({ ok: true }));
       return true;
     case "focal:settings":
-      void getSettings()
-        .then((current) => {
-          const raw = msg.settings && typeof msg.settings === "object" ? (msg.settings as Record<string, unknown>) : {};
-          // The website doesn't manage incognito; keep this browser's choice unless it is sent.
-          return setSettings(parseSettings({ incognito: current.incognito, ...raw }));
-        })
-        // Saved on the website, so the account now holds the user's latest word.
-        .then(() => setPendingSites({}))
-        .then(() => sendResponse({ ok: true }));
+      void setSettings(parseSettings(msg.settings)).then(() => sendResponse({ ok: true }));
       return true;
     case "focal:ping":
       sendResponse({ ok: true, version: chrome.runtime.getManifest().version });

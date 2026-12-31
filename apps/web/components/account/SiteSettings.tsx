@@ -80,28 +80,10 @@ export function SkipSites({ extensionId }: { extensionId: string }) {
       ) : null}
       <Card>
         <CardHeader>
-          <CardTitle>Sites focal is on for</CardTitle>
-          <CardDescription>
-            focal is off everywhere until you turn it on. When a page has a list it could sort, it offers to enable
-            itself for that site; nothing is read or sent until you accept.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <HostList
-            hosts={sites.siteOn}
-            action="Turn off"
-            busy={busy}
-            empty="None yet. focal will offer when it finds a list it can sort."
-            onAction={(h) => void save({ siteOn: sites.siteOn.filter((s) => s !== h) })}
-          />
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
           <CardTitle>Sites to skip</CardTitle>
           <CardDescription>
-            focal never reads or changes these sites. It already never runs on banking, health, government, email, messaging,
-            file storage, password managers, sign-in and payment pages.
+            focal only reads a page when you press its button, and never on these sites, even if you do. Banking, health, government, email, messaging,
+            file storage, password managers, sign-in and payment pages are always blocked.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
@@ -123,21 +105,6 @@ export function SkipSites({ extensionId }: { extensionId: string }) {
             busy={busy}
             empty="You aren't skipping any sites."
             onAction={(h) => void save({ skipSites: sites.skipSites.filter((s) => s !== h) })}
-          />
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Offers you declined</CardTitle>
-          <CardDescription>Sites where you said &ldquo;not now&rdquo;. focal will not offer again unless you turn it back on.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <HostList
-            hosts={sites.siteOff}
-            action="Turn back on"
-            busy={busy}
-            empty="None."
-            onAction={(h) => void save({ siteOff: sites.siteOff.filter((s) => s !== h) })}
           />
         </CardContent>
       </Card>
@@ -170,7 +137,7 @@ export function AccountData({ signOutAvailable }: { signOutAvailable: boolean })
     <Card>
       <CardHeader>
         <CardTitle>Your data</CardTitle>
-        <CardDescription>Your profile is yours: download it as JSON, or delete your account and everything in it.</CardDescription>
+        <CardDescription>Your brief and profile are yours: download them as JSON, or delete your account and everything in it.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {error ? (

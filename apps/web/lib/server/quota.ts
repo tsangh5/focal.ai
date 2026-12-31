@@ -16,6 +16,7 @@ import { getDb } from "./db";
 export const FREE_ALLOWANCE: Record<UsageKind, number> = {
   rank: 25,
   chat: 25,
+  lens: 100,
 };
 
 export interface QuotaVerdict {
@@ -68,7 +69,7 @@ export async function spendQuota(userId: string, kind: UsageKind, ownKey: boolea
 }
 
 export function quotaExceeded(kind: UsageKind, verdict: QuotaVerdict): Response {
-  const what = kind === "rank" ? "ranked pages" : "chat messages";
+  const what = { rank: "ranked pages", chat: "chat messages", lens: "pages" }[kind];
   return Response.json(
     {
       error: {

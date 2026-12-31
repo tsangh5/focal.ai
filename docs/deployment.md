@@ -37,7 +37,8 @@ Server-side only. Set for Production (and Preview if you use it).
 | --- | --- | --- |
 | `QLOO_API_KEY` | **Yes in production** | Server-only; sent upstream as `X-Api-Key`; never returned by any route (`/api/health` exposes a boolean only). |
 | `QLOO_API_BASE` | No | Defaults to `https://hackathon.api.qloo.com`. Hackathon keys work only against this host. |
-| `ANTHROPIC_API_KEY` | No | Reserved for optional LLM features; **no code path reads it today**. Safe to omit. |
+| `ANTHROPIC_API_KEY` | For the extension | Reads pages for `/api/lens` and `/api/brief/import`. Without it, the extension only works for users who add their own key. |
+| `FOCAL_LENS_MODEL` | No | Claude model for those calls. Default `claude-opus-5-6`, which needs an Anthropic organization with standard 30-day retention. |
 | `QLOO_MOCK` | **Must NOT be set** | `1` serves labeled fixture data; a deployed demo showing `MOCK DATA` fails the judged demo. |
 
 ### 2.4 Post-deploy verification

@@ -27,7 +27,7 @@ test("no page scrolls sideways at 360px", async ({ page, request }) => {
   const ident = await (await request.post("/api/page/identify", { headers: auth, data: { ...base, signature: "div.biz", cityHints: ["San Francisco"], cards } })).json();
   const { pageResultId } = await (await request.post("/api/page/rank", { headers: auth, data: { ...base, pageType: ident.pageType, items: ident.items } })).json();
 
-  for (const path of ["/", "/chat", "/profile", "/activity", "/settings", "/onboarding", "/privacy", "/sign-in/failed", `/why/${pageResultId}`]) {
+  for (const path of ["/", "/brief", "/chat", "/profile", "/activity", "/settings", "/onboarding", "/privacy", "/sign-in/failed", `/why/${pageResultId}`]) {
     await page.goto(path);
     await expect(page.locator("main")).toBeVisible();
     await page.waitForLoadState("networkidle");
@@ -38,7 +38,7 @@ test("no page scrolls sideways at 360px", async ({ page, request }) => {
 test("the header keeps every link and the account menu on a phone", async ({ page }) => {
   await page.goto("/profile");
   const nav = page.getByRole("navigation", { name: "Site" });
-  for (const name of ["Chat", "Profile", "Activity", "Settings", "Extension"]) {
+  for (const name of ["Brief", "Chat", "Profile", "Activity", "Settings", "Extension"]) {
     await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
   }
   // The trigger shows only its icon; the menu still names the account.

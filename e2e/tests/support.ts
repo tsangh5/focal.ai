@@ -5,13 +5,14 @@ import { openDb, type Db } from "@focal-ai/db";
 import { DATABASE_URL, EXT_DIR, EXTENSION_ID, SITES_PORT, WEB_PORT } from "../servers";
 
 export const WEB = `http://localhost:${WEB_PORT}`;
-export const SITES = "http://www.yelp.com";
-export const SEARCH = `${SITES}/search?find_desc=dinner&find_loc=San+Francisco`;
+export const SITES = "http://www.flats.example";
+/** A flat to rent, with details a reader could miss. */
+export const FLAT = `${SITES}/flat`;
 /** Any token that isn't an fx_ session is the dev@localhost account in dev mode. */
 export const DEV_TOKEN = "dev-token";
 
 /** Fixture hostnames, served by sites/server.mjs. */
-const HOSTS = ["www.yelp.com", "example.org", "mail.google.com", "letterboxd.com"];
+const HOSTS = ["www.flats.example", "example.org", "www.mybank.example"];
 
 /** Count request lines in the Next dev log, e.g. "POST /api/page/identify". */
 export function logCount(pattern: string): number {
@@ -67,43 +68,20 @@ export async function setSettings(extPage: Page, settings: Record<string, unknow
   await extPage.evaluate((s) => chrome.storage.local.set({ settings: s }), settings);
 }
 
+/**
+ * One press on a tab, sent the way the popup sends it. A test can't click the
+ * toolbar, so the test build is granted its fixture sites instead of activeTab.
+ */
+export async function pressButton(extPage: Page, url: string): Promise<{ ok: boolean; error?: string }> {
+  return extPage.evaluate(async (u) => {
+    const tab = (await chrome.tabs.query({})).find((t) => t.url?.startsWith(u));
+    if (!tab) throw new Error(`no tab at ${u}`);
+    return chrome.runtime.sendMessage({ type: "read-page", tabId: tab.id });
+  }, url);
+}
+
 export async function storage(extPage: Page): Promise<Record<string, unknown>> {
   return extPage.evaluate(() => chrome.storage.local.get(null));
-}
-
-/**
- * Card names in visual order (top to bottom, then left to right), hidden ones left out.
- * Waits for running animations first: cards slide into place, and their boxes move with them.
- */
-export async function visualOrder(page: Page, selector: string): Promise<string[]> {
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
-  return page.$$eval(selector, (els) =>
-    els
-      .map((el) => ({ name: (el as HTMLElement).dataset.name ?? "", r: el.getBoundingClientRect(), shown: (el as HTMLElement).offsetParent !== null }))
-      .filter((x) => x.shown)
-      .sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left)
-      .map((x) => x.name),
-  );
-}
-
-export async function domOrder(page: Page, selector: string): Promise<string[]> {
-  return page.$$eval(selector, (els) => els.map((el) => (el as HTMLElement).dataset.name ?? ""));
-}
-
-/** focal label text per card name (labels render in open shadow roots). */
-export async function labels(page: Page, cardSelector: string): Promise<Record<string, { text: string; badge: string | null }>> {
-  return page.$$eval(cardSelector, (cards) => {
-    const out: Record<string, { text: string; badge: string | null }> = {};
-    for (const card of cards) {
-      const host = card.querySelector('[data-focal="label"]');
-      if (!host) continue;
-      out[(card as HTMLElement).dataset.name ?? ""] = {
-        text: host.shadowRoot?.querySelector("span")?.textContent?.trim() ?? "",
-        badge: host.getAttribute("data-badge"),
-      };
-    }
-    return out;
-  });
 }
 
 /** The demo profile the dev account starts with (mock Qloo ids): loves Fugazi, likes Rintaro. */
@@ -114,12 +92,14 @@ const DEV_ENTRIES = [
 
 /**
  * Puts dev@localhost back to the demo profile with no activity or site
- * settings, so each test starts from the same place. Returns the account id.
+ * settings, and an empty brief, so each test starts from the same place. Returns the account id.
  */
 export async function resetDevAccount(db: Db): Promise<string> {
   const user = await db.users.upsert("dev@localhost", { workos: "dev" });
   await db.sql`DELETE FROM activity_events WHERE user_id = ${user.id}`;
   await db.sql`DELETE FROM profile_entries WHERE user_id = ${user.id}`;
+  await db.sql`DELETE FROM usage_counters WHERE user_id = ${user.id}`;
+  await db.sql`DELETE FROM brief_facts WHERE user_id = ${user.id}`;
   await db.sql`DELETE FROM site_settings WHERE user_id = ${user.id}`;
   for (const entry of DEV_ENTRIES) {
     await db.profile.commit(user.id, { id: crypto.randomUUID(), actor: "system", action: "add", entryId: entry.id, after: entry as never, at: new Date().toISOString() });

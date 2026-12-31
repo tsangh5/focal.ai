@@ -1,5 +1,6 @@
 import { ProfileError } from "@focal-ai/core";
 import { DbError } from "@focal-ai/db";
+import { FactError } from "@focal-ai/lens";
 
 const STATUS: Record<ProfileError["code"], number> = { NOT_FOUND: 404, INVALID: 400, NOT_UNDOABLE: 409 };
 
@@ -8,6 +9,7 @@ export function profileErrorResponse(e: unknown): Response | undefined {
   if (e instanceof ProfileError) {
     return Response.json({ error: { code: e.code, message: e.message } }, { status: STATUS[e.code] });
   }
+  if (e instanceof FactError) return badRequest(e.message);
   if (e instanceof DbError && e.code === "CONFLICT") {
     return Response.json(
       { error: { code: "CONFLICT", message: "Your profile changed in the meantime. Reload and try again." } },

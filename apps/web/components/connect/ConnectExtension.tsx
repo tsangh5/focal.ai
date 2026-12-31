@@ -14,7 +14,7 @@ function runtime(): ChromeRuntime | undefined {
 type State = { kind: "idle" } | { kind: "working" } | { kind: "done"; email: string } | { kind: "error"; message: string };
 
 /**
- * The id the extension published on this page (content.ts), preferred over the
+ * The id the extension published on this page (announce.ts), preferred over the
  * build-time constant: it is what Chrome actually assigned, so it cannot drift
  * from the deployment's configuration the way a hardcoded value can.
  */
@@ -79,7 +79,7 @@ export function ConnectExtension({ extensionId }: { extensionId: string }) {
     <div className="flex flex-col gap-3">
       <p className="rounded-md border border-line bg-surface-2 px-3 py-2 text-sm text-muted sm:hidden">
         On a phone? The extension runs in desktop Chrome, Edge, Brave, Arc or Opera, so connect it from your computer.
-        Your taste, activity and settings work here on any device.
+        Your brief and settings work here on any device.
       </p>
       <button
         type="button"

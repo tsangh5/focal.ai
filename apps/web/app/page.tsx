@@ -5,16 +5,16 @@ import { authEnabled } from "@/lib/server/auth/config";
 
 const STEPS = [
   {
-    title: "Tell focal what you like",
-    body: "Chat about anything you love — music, films, TV, restaurants, hotels, books, podcasts, games, brands, places to travel, people you follow. focal saves exact matches and asks when it isn't sure.",
+    title: "Your assistant writes your brief",
+    body: "Connect Claude, ChatGPT or another assistant, and it keeps a short list of facts: what you're working on, your limits, what you've decided. You can read and change every line.",
   },
   {
-    title: "Browse as usual",
-    body: "On restaurant, hotel, film, TV, music, book, podcast, game, shopping and travel lists, the extension lifts the clear matches to the top and says why.",
+    title: "Press the button on a page",
+    body: "focal reads the page against your brief and adds notes where something changes what the page means for you. When nothing does, it says so.",
   },
   {
     title: "Stay in control",
-    body: "Every change is in your activity feed with undo. Pick sites to skip, approve hard rules, and export or delete everything.",
+    body: "Nothing is read until you press. Banking, health, email and sign-in pages are always blocked, and one click puts the original page back.",
   },
 ];
 
@@ -28,8 +28,8 @@ export default function Home() {
         <section className="flex max-w-2xl flex-col gap-5">
           <h1 className="text-4xl font-semibold tracking-tight text-ink sm:text-5xl">The web, rendered for you.</h1>
           <p className="text-lg text-muted">
-            focal re-orders the lists you already browse so the things you care about come first. Same site, same data,
-            your ordering, powered by Qloo&apos;s taste graph.
+            Your assistant knows your budget, your plans and what you&apos;ve already ruled out. focal brings that to the page you&apos;re reading, so you see what
+            matters to you without having to explain it again.
           </p>
           <div className="flex flex-wrap gap-3">
             <Link href={start} className={buttonVariants({ size: "lg" })}>

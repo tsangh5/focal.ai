@@ -1,4 +1,5 @@
 import { connect, type ConnectOptions, type Sql } from "./client";
+import { briefRepo } from "./brief";
 import { extensionSessionsRepo } from "./sessions";
 import { layoutsRepo, pageResultsRepo, profileRepo, resolutionsRepo, sitesRepo, usageRepo, usersRepo } from "./repos";
 
@@ -13,6 +14,7 @@ export function createDb(sql: Sql) {
     sql,
     users: usersRepo(sql),
     profile: profileRepo(sql),
+    brief: briefRepo(sql),
     sites: sitesRepo(sql),
     layouts: layoutsRepo(sql),
     usage: usageRepo(sql),

@@ -93,5 +93,18 @@ export class DbError extends Error {
   }
 }
 
-/** What a free-tier counter meters: a ranked page, or a chat message. */
-export type UsageKind = "rank" | "chat";
+/** What a free-tier counter meters: a ranked page, a chat message, or a page read by the lens. */
+export type UsageKind = "rank" | "chat" | "lens";
+
+/** One line of a user's brief: `Fact` in @focal-ai/lens. */
+export interface StoredFact {
+  id: string;
+  kind: "now" | "limit" | "decided" | "knows" | "taste";
+  text: string;
+  private: boolean;
+  source: string;
+  createdAt: string;
+  updatedAt: string;
+  expiresAt: string | null;
+  removedAt: string | null;
+}

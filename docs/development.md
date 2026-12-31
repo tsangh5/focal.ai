@@ -34,7 +34,8 @@ cp apps/web/.env.example apps/web/.env.local
 | `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `WORKOS_COOKIE_PASSWORD` (≥32 chars), `NEXT_PUBLIC_WORKOS_REDIRECT_URI` | sign-in (`/sign-in`, `/auth/callback`, `/connect`, `/api/extension/session`, `/api/chat`) | For accounts | Server-only except the redirect URI. Auth routes return 404 until client id, cookie password and redirect URI are set. |
 | `NEXT_PUBLIC_FOCAL_EXTENSION_ID` | `/connect` | For the session handoff | The extension id (`chrome://extensions`) that receives the session token. |
 | `GROQ_API_KEY` (then `CEREBRAS_API_KEY`, `OPENROUTER_API_KEY`) | `/api/chat` provider chain | For chat | Server-only. Tried in order; fails over on 429 or 5xx. |
-| `ANTHROPIC_API_KEY` | nothing today | No | Reserved for LLM-assisted features (T-19); no code path reads it yet. |
+| `ANTHROPIC_API_KEY` | `/api/lens`, `/api/brief/import` | For the extension | Reads pages and splits memory imports into facts. Without it, each user has to add their own key in the extension. |
+| `FOCAL_LENS_MODEL` | same routes | No | Claude model for those calls. Default `claude-opus-5-6`. |
 | `FOCAL_API_KEY`, `FOCAL_MODEL_PROVIDER`, `FOCAL_MCP_TRANSPORT`, `FOCAL_MCP_PORT` | nothing today | No | Declared in root `.env.example` for the future MCP server (T-20 — currently a stub). |
 
 ## 3. Run the Studio locally

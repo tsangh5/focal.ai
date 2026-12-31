@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createEmptyProfileV2, type ActivityEvent, type ProfileV2 } from "@focal-ai/core";
+import type { BriefStore, Fact } from "@focal-ai/lens";
 import type { QlooClient, QlooEntity } from "@focal-ai/qloo";
 import { handleHostedRequest, type HostedDeps } from "../src/hosted.js";
 
@@ -29,9 +30,27 @@ const qloo = {
   getEntities: async () => ({ entities: [], raw: null }),
 } as unknown as QlooClient;
 
+function memoryBrief(): BriefStore {
+  const all: Fact[] = [];
+  const mark = (id: string, removedAt: string | null) => {
+    const f = all.find((x) => x.id === id && Boolean(x.removedAt) !== Boolean(removedAt));
+    if (f) f.removedAt = removedAt;
+    return Boolean(f);
+  };
+  return {
+    list: async ({ removed = false } = {}) => all.filter((f) => Boolean(f.removedAt) === removed),
+    add: async (facts) => void all.push(...facts),
+    edit: async () => null,
+    remove: async (id) => mark(id, new Date().toISOString()),
+    restore: async (id) => mark(id, null),
+    erase: async () => false,
+  };
+}
+
 function deps(start: ProfileV2 = createEmptyProfileV2()) {
   let profile = start;
   const commits: ActivityEvent[] = [];
+  const brief = memoryBrief();
   const d: HostedDeps = {
     qloo,
     actor: "mcp:claude",
@@ -40,6 +59,7 @@ function deps(start: ProfileV2 = createEmptyProfileV2()) {
       profile = next;
       commits.push(event);
     },
+    brief,
     rankList: vi.fn(async ({ items }) => ({ status: "ranked", items: items.map((name: string, i: number) => ({ name, original_position: i + 1, lifted: false })) })),
   };
   return { d, commits, profile: () => profile };
@@ -77,7 +97,7 @@ describe("hosted MCP server", () => {
     const { result } = await rpc(d, "tools/list");
     const names = (result.tools as { name: string }[]).map((t) => t.name).sort();
     expect(names).toEqual(
-      ["add_thing", "add_vibe", "propose_rule", "rank_list", "read_profile", "recommend", "remove_entry", "search_entities", "taste_summary"].sort(),
+      ["add_facts", "read_brief", "remove_fact", "update_fact", "add_thing", "add_vibe", "propose_rule", "rank_list", "read_profile", "recommend", "remove_entry", "search_entities", "taste_summary"].sort(),
     );
     expect(names.some((n) => /setting/.test(n))).toBe(false);
   });
@@ -139,5 +159,28 @@ describe("hosted MCP server", () => {
     const ranked = await call(d, "rank_list", { type: "movie", items: ["Heat", "Dune"] });
     expect(ranked.value).toMatchObject({ status: "ranked" });
     expect(d.rankList).toHaveBeenCalledWith({ type: "movie", items: ["Heat", "Dune"] }, expect.anything());
+  });
+});
+
+describe("brief tools", () => {
+  it("adds once, replaces and removes, keeping the old lines for the user to put back", async () => {
+    const { d } = deps();
+    const added = await call(d, "add_facts", { facts: [{ kind: "limit", text: "Laptop budget is $900" }] });
+    expect(added.value).toMatchObject({ added: [{ text: "Laptop budget is $900", source: "mcp:claude" }], already_known: 0 });
+    expect((await call(d, "add_facts", { facts: [{ kind: "limit", text: "laptop budget is $900." }] })).value).toMatchObject({ added: [], already_known: 1 });
+
+    const { id } = (added.value.added as { id: string }[])[0]!;
+    const updated = await call(d, "update_fact", { id, text: "Laptop budget is $1,100" });
+    const next = (updated.value.updated as { id: string }).id;
+    expect((await call(d, "read_brief", {})).value).toMatchObject({ facts: [{ id: next, text: "Laptop budget is $1,100" }] });
+    expect((await call(d, "remove_fact", { id: next })).value).toEqual({ removed: true });
+    expect((await call(d, "read_brief", {})).value).toEqual({ facts: [] });
+    expect((await d.brief.list({ removed: true })).map((f) => f.text).sort()).toEqual(["Laptop budget is $1,100", "Laptop budget is $900"]);
+  });
+
+  it("reports a bad date instead of saving", async () => {
+    const { d } = deps();
+    expect((await call(d, "add_facts", { facts: [{ kind: "now", text: "Trip", expires: "soon" }] })).isError).toBe(true);
+    expect(await d.brief.list()).toEqual([]);
   });
 });

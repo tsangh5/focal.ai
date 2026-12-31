@@ -2,7 +2,7 @@
  * Built-in never-run list (§5.1). Not user-configurable. Bump the version when
  * the list changes so cached copies in chrome.storage can be compared.
  */
-export const NEVER_RUN_VERSION = 4;
+export const NEVER_RUN_VERSION = 5;
 
 export type NeverRunCategory =
   | "banking"
@@ -15,7 +15,6 @@ export type NeverRunCategory =
   | "sign-in"
   | "assistant"
   | "developer"
-  | "search-engine"
   | "focal";
 
 export const SITES_BY_CATEGORY: Record<Exclude<NeverRunCategory, "focal">, string[]> = {
@@ -31,6 +30,7 @@ export const SITES_BY_CATEGORY: Record<Exclude<NeverRunCategory, "focal">, strin
     "mychart.com", "mychart.org", "nhs.uk", "healthcare.gov", "kp.org",
     "kaiserpermanente.org", "patient.info", "zocdoc.com", "teladoc.com", "onemedical.com",
     "cvs.com", "walgreens.com", "goodrx.com", "23andme.com", "followmyhealth.com",
+    "webmd.com", "mayoclinic.org", "healthline.com", "betterhelp.com", "plannedparenthood.org",
   ],
   government: ["europa.eu", "service.gov.uk", "irs.gov", "ssa.gov", "canada.ca"],
   email: [
@@ -64,33 +64,24 @@ export const SITES_BY_CATEGORY: Record<Exclude<NeverRunCategory, "focal">, strin
     "gemini.google.com", "aistudio.google.com", "copilot.microsoft.com",
     "perplexity.ai", "poe.com", "character.ai", "mistral.ai", "huggingface.co",
   ],
-  // Consoles and repos: private code, infra and customer data. focal has
-  // nothing useful to rank here and these pages are full of list-shaped rows.
+  // Consoles: infrastructure, private issues and customer data. Public code
+  // hosts are left out, because release notes and docs live there.
   developer: [
-    "github.com", "gitlab.com", "bitbucket.org", "console.cloud.google.com",
-    "console.aws.amazon.com", "portal.azure.com", "vercel.com", "netlify.com",
+    "console.cloud.google.com", "console.aws.amazon.com", "portal.azure.com", "vercel.com", "netlify.com",
     // stripe.com is already covered by `banking`, which wins the category
     // loop and is the more accurate reason for a payments dashboard.
     "heroku.com", "console.neon.tech", "supabase.com",
     "sentry.io", "datadoghq.com", "grafana.com", "jira.com", "atlassian.net",
     "linear.app", "figma.com",
   ],
-  // Search engines rank their own results, and re-ordering them is both the
-  // one place focal would be fighting the page's whole purpose and the most
-  // likely to breach a site's terms. Google's ccTLDs are matched by regex.
-  "search-engine": [
-    "bing.com", "duckduckgo.com", "search.yahoo.com", "yandex.com", "yandex.ru",
-    "baidu.com", "ecosia.org", "startpage.com", "qwant.com", "search.brave.com",
-    "kagi.com", "mojeek.com", "searx.be",
-  ],
 };
 
 /**
- * Every Google property, across all ~190 ccTLDs (`google.com`, `google.co.uk`,
- * `google.de`) and subdomains. Deliberately broad: it also covers Maps and
- * Images, which are list-shaped and would otherwise be ranked.
+ * Google's own subdomains, across all its country domains: calendar, photos,
+ * myactivity, contacts and so on hold personal data. Only the bare site
+ * (search) is readable; `www.` is stripped before this runs.
  */
-const GOOGLE_HOST = /(^|\.)google(\.[a-z]{2,3}){1,2}$/;
+const GOOGLE_SUBDOMAIN = /\.google(\.[a-z]{2,3}){1,2}$/;
 
 /**
  * focal's own Vercel deployments, including per-branch preview URLs
@@ -124,10 +115,8 @@ export function matchNeverRun(url: URL, focalHosts: string[] = []): NeverRunCate
   for (const [category, sites] of Object.entries(SITES_BY_CATEGORY) as [NeverRunCategory, string[]][]) {
     if (sites.some((s) => suffixMatch(host, s))) return category;
   }
-  // After the category loop, so the more specific Google hosts already listed
-  // there keep their own reason (gemini → assistant, mail → email,
-  // docs/drive → documents, accounts → sign-in). The rest is search.
-  if (GOOGLE_HOST.test(host)) return "search-engine";
+  // After the loop, so mail, docs and the rest keep their own reason.
+  if (GOOGLE_SUBDOMAIN.test(host)) return "documents";
   if (LOCAL_HOST.test(host)) return "developer";
   if (GOV_SUFFIX.test(host)) return "government";
   if (BANK_LABEL.test(`${host}.`)) return "banking";
